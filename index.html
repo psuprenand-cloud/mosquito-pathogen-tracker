@@ -273,6 +273,7 @@ th {
   <header>
    <h1>NEON Vector Disease Intelligence Dashboard</h1>
    <p>Mosquito, Pathogen, and Climate Insights created by Dr. Suprenand</p>
+   <p id="dataSourceBadge" style="font-size: 13px; opacity: 0.85; margin-top: 0.5rem;"></p>
   </header>
   <div id="app">
    <div id="loading" class="spinner">
@@ -438,7 +439,7 @@ const sampleData = {
     { id: "BART", name: "Bartlett Experimental Forest", lat: 44.0646, lng: -71.2881, state: "NH", elevation: 271, ecosystem: "Temperate Deciduous Forest", diseases: ["Eastern Equine Encephalitis", "Jamestown Canyon Virus", "West Nile Virus"] },
     { id: "SCBI", name: "Smithsonian Conservation Biology Institute", lat: 38.8933, lng: -78.1395, state: "VA", elevation: 230, ecosystem: "Mixed Deciduous Forest", diseases: ["West Nile Virus", "Dengue"] },
     { id: "SERC", name: "Smithsonian Environmental Research Center", lat: 38.8944, lng: -76.5601, state: "MD", elevation: 5, ecosystem: "Estuarine Wetland", diseases: ["West Nile Virus", "Eastern Equine Encephalitis", "La Crosse Encephalitis"] },
-    { id: "JERC", name: "Jedediah Smith Redwoods", lat: 41.1969, lng: -124.0089, state: "CA", elevation: 100, ecosystem: "Coastal Redwood Forest", diseases: ["West Nile Virus", "Zika", "St. Louis Encephalitis", "Dengue"] },
+    { id: "JERC", name: "The Jones Center at Ichauway", lat: 31.1948, lng: -84.4686, state: "GA", elevation: 47, ecosystem: "Mixed Deciduous Forest", diseases: ["West Nile Virus", "Eastern Equine Encephalitis", "La Crosse Encephalitis"] }, // CORRECTED: was "Jedediah Smith Redwoods, CA" (real NEON JERC is in Georgia) - verified against neonscience.org/field-sites/jerc
     { id: "KONZ", name: "Konza Prairie", lat: 39.1045, lng: -96.5628, state: "KS", elevation: 387, ecosystem: "Tallgrass Prairie", diseases: ["West Nile Virus", "Western Equine Encephalitis", "St. Louis Encephalitis"] },
     { id: "OSBS", name: "Ordway-Swisher Biological Station", lat: 29.6851, lng: -81.9915, state: "FL", elevation: 21, ecosystem: "Scrub Forest", diseases: ["West Nile Virus", "Eastern Equine Encephalitis", "St. Louis Encephalitis", "Zika"] },
     { id: "FMH", name: "Fort McNair Hazardous", lat: 38.8533, lng: -77.0167, state: "DC", elevation: 2, ecosystem: "Urban/Suburban", diseases: ["West Nile Virus"] },
@@ -446,7 +447,7 @@ const sampleData = {
     { id: "LENO", name: "Lenore", lat: 46.0829, lng: -119.2723, state: "WA", elevation: 197, ecosystem: "Sagebrush Steppe", diseases: ["West Nile Virus", "St. Louis Encephalitis"] },    
     { id: "TALL", name: "Tallgrass Prairie National Preserve", lat: 38.4574, lng: -96.5834, state: "KS", elevation: 358, ecosystem: "Tallgrass Prairie", diseases: ["West Nile Virus"] },
     { id: "MOAB", name: "Moab", lat: 38.2619, lng: -109.3915, state: "UT", elevation: 1287, ecosystem: "Slickrock Shrubland", diseases: ["West Nile Virus", "St. Louis Encephalitis"] },
-    { id: "CLBJ", name: "Caribou Lake", lat: 65.1667, lng: -148.2333, state: "AK", elevation: 120, ecosystem: "Boreal Forest", diseases: ["Culiseta melanura Complex", "Orthobunyavirus (Snowshoe Hare)"] },
+    { id: "CLBJ", name: "LBJ National Grassland", lat: 33.4012, lng: -97.5700, state: "TX", elevation: 259, ecosystem: "Oak Savanna", diseases: ["West Nile Virus", "St. Louis Encephalitis", "Western Equine Encephalitis"] }, // CORRECTED: was "Caribou Lake, AK" (real NEON CLBJ is the LBJ National Grassland in north Texas) - verified against neonscience.org/field-sites/clbj
     { id: "TOOL", name: "Toolik Field Station", lat: 68.6280, lng: -149.5975, state: "AK", elevation: 740, ecosystem: "Arctic Tundra", diseases: ["Orthobunyavirus (Snowshoe Hare)", "Tularemia"] },
     { id: "DCFS", name: "Desert Ecology", lat: 31.1907, lng: -110.5551, state: "AZ", elevation: 1170, ecosystem: "Sonoran Desert", diseases: ["Dengue"] },
     { id: "DSNY", name: "Disney Wilderness Preserve", lat: 28.1195, lng: -81.4374, state: "FL", elevation: 32, ecosystem: "Cypress Forest", diseases: ["West Nile Virus", "Dengue", "Zika"] },
@@ -474,8 +475,8 @@ const sampleData = {
     { id: "UKFS", name: "University of Kansas Field Station", lat: 38.9589, lng: -95.1905, state: "KS", elevation: 313, ecosystem: "Tallgrass Prairie", diseases: ["West Nile Virus"] },
     { id: "VALE", name: "Vaira Ranch", lat: 38.4152, lng: -120.9500, state: "CA", elevation: 65, ecosystem: "Annual Grassland", diseases: ["West Nile Virus", "Zika", "Dengue"] },
     { id: "WOOD", name: "Woodworth", lat: 47.1280, lng: -99.2411, state: "ND", elevation: 518, ecosystem: "Northern Prairie", diseases: ["West Nile Virus", "La Crosse Encephalitis", "Western Equine Encephalitis"] },
-    { id: "WLOU", name: "Walnut Gulch", lat: 31.7365, lng: -110.4521, state: "AZ", elevation: 1503, ecosystem: "Sonoran Desert", diseases: ["Dengue"] },
-    { id: "YELL", name: "Yellowstone", lat: 44.2998, lng: -110.5891, state: "WY", elevation: 2286, ecosystem: "Subalpine Forest", diseases: ["West Nile Virus", "Eastern Equine Encephalitis"] },
+    { id: "WLOU", name: "West St Louis Creek", lat: 39.8914, lng: -105.9154, state: "CO", elevation: 3103, ecosystem: "Subalpine Forest", diseases: ["West Nile Virus"] }, // CORRECTED: was "Walnut Gulch, AZ" (real NEON WLOU is a stream site in Colorado). NOTE: WLOU is an aquatic (stream) site - confirm whether NEON actually runs mosquito trapping there before relying on this site for pathogen data.
+    { id: "YELL", name: "Yellowstone Northern Range (Frog Rock)", lat: 44.9535, lng: -110.5391, state: "WY", elevation: 2116, ecosystem: "Subalpine Forest", diseases: ["West Nile Virus", "Eastern Equine Encephalitis"] }, // CORRECTED: latitude was off by ~0.65 degrees (44.2998 vs real 44.9535)
     { id: "BLAN", name: "Blandy Experimental Farm", lat: 39.0667, lng: -78.0667, state: "VA", elevation: 155, ecosystem: "Deciduous Forest", diseases: ["West Nile Virus", "St. Louis Encephalitis", "Jamestown Canyon Virus"] },
     { id: "CWAL", name: "Coal Water and Land", lat: 40.2657, lng: -105.9064, state: "CO", elevation: 3039, ecosystem: "Montane Forest", diseases: ["West Nile Virus"] },
     { id: "DESO", name: "Des Moines River", lat: 42.5400, lng: -93.4500, state: "IA", elevation: 295, ecosystem: "Deciduous Forest", diseases: ["West Nile Virus"] },
@@ -2128,63 +2129,100 @@ function renderProjectionChart(siteData) {
   });
 }
 
+// ---------------------------------------------------------------------------
+// Live data loading. This dashboard does NOT call NEON/CDC directly from the
+// browser (that was the old behavior, and it never actually worked - see the
+// data-pipeline/ folder's README for why). Instead, a separate scheduled job
+// (data-pipeline/ingest.js, run by the GitHub Action in
+// .github/workflows/refresh-data.yml) downloads fresh NEON + CDC data on a
+// schedule and commits small JSON snapshots into ./data/. This page just reads
+// those local files. If they don't exist yet (you haven't run the ingest job
+// on this repo), everything falls back to the embedded sample data below with
+// no error - the dashboard should always be usable, live data or not.
+// ---------------------------------------------------------------------------
+
+async function loadLiveDataSnapshots() {
+  const badge = document.getElementById('dataSourceBadge');
+  let manifest = null;
+  let cdcSnapshot = null;
+  let neonSnapshot = null;
+
+  try {
+    const manifestRes = await fetch('./data/manifest.json', { cache: 'no-store' });
+    if (manifestRes.ok) manifest = await manifestRes.json();
+  } catch (e) { /* no snapshot yet - fine, we fall back below */ }
+
+  if (!manifest) {
+    badge.textContent = 'Data source: bundled local sample data (no live snapshot found - see data-pipeline/README.md to set one up)';
+    return;
+  }
+
+  try {
+    const cdcRes = await fetch('./data/cdc_arbovirus_snapshot.json', { cache: 'no-store' });
+    if (cdcRes.ok) cdcSnapshot = await cdcRes.json();
+  } catch (e) { console.warn('Could not load CDC snapshot:', e); }
+
+  try {
+    const neonRes = await fetch('./data/neon_mosquito_snapshot.json', { cache: 'no-store' });
+    if (neonRes.ok) neonSnapshot = await neonRes.json();
+  } catch (e) { console.warn('Could not load NEON snapshot:', e); }
+
+  state.liveNeonSnapshot = neonSnapshot; // kept for console inspection / future per-site wiring
+  state.liveCdcSnapshot = cdcSnapshot;
+
+  let mergedCdcDiseases = 0;
+  if (cdcSnapshot) {
+    for (const [disease, entry] of Object.entries(cdcSnapshot)) {
+      if (!entry || !entry.available || !entry.humanCasesByYear) continue;
+      const years = Object.keys(entry.humanCasesByYear).map(Number).sort((a, b) => a - b);
+      if (!years.length) continue;
+      // Only overwrite if the disease already exists in the chart data, so we don't
+      // introduce a disease the rest of the app (site/species lists) doesn't know about.
+      if (sampleData.cdcData[disease]) {
+        sampleData.cdcData[disease] = {
+          humanCases: years.map(y => entry.humanCasesByYear[String(y)]),
+          humanDeaths: sampleData.cdcData[disease].humanDeaths || years.map(() => 0),
+          years
+        };
+        mergedCdcDiseases++;
+      }
+    }
+  }
+
+  const refreshedAt = manifest.generatedAt ? new Date(manifest.generatedAt).toLocaleDateString() : 'unknown date';
+  if (mergedCdcDiseases > 0 || neonSnapshot) {
+    badge.textContent = `Data source: live NEON/CDC snapshot refreshed ${refreshedAt}` +
+      (mergedCdcDiseases > 0 ? ` (${mergedCdcDiseases} disease${mergedCdcDiseases === 1 ? '' : 's'} using real CDC case counts)` : ' (CDC data pending - see manifest warnings)') +
+      (neonSnapshot ? '. Real per-site NEON species data is loaded in state.liveNeonSnapshot but not yet wired into the charts - see data-pipeline/README.md "Next step".' : '');
+  } else {
+    badge.textContent = `Data source: bundled local sample data (snapshot from ${refreshedAt} had no usable entries - check data/manifest.json warnings)`;
+  }
+}
+
 async function checkForUpdates() {
   const statusDiv = document.getElementById('updateStatus');
   const fetchBtn = event.target.closest('button');
   const originalText = fetchBtn.innerHTML;
-  
-  fetchBtn.innerHTML = '<span class="loading-spinner"></span>Checking NEON & CDC...';
+
+  fetchBtn.innerHTML = '<span class="loading-spinner"></span>Checking snapshot...';
   fetchBtn.disabled = true;
 
-  let neonSuccess = false;
-  let cdcSuccess = false;
-
   try {
-    // Try to fetch real NEON mosquito data
-    // NOTE: DP1.20107.001 is NEON's Fish electrofishing/netting product, not mosquitoes.
-    // The correct product ID for mosquito pathogen status is DP1.10041.001.
-    const neonResponse = await fetch('https://data.neonscience.org/api/v0/products/DP1.10041.001');
-    
-    if (neonResponse.ok) {
-      neonSuccess = true;
-      console.log('NEON API available');
-    }
+    const res = await fetch('./data/manifest.json', { cache: 'no-store' });
+    if (!res.ok) throw new Error('no manifest');
+    const manifest = await res.json();
+    const refreshedAt = manifest.generatedAt ? new Date(manifest.generatedAt).toLocaleString() : 'unknown time';
+    statusDiv.innerHTML = `<div class="update-status update-info">ℹ This page reads a data snapshot refreshed on a schedule, not a live API call. Last refresh: ${refreshedAt}. ${manifest.warningCount ? manifest.warningCount + ' warning(s) from that run - see data/manifest.json.' : 'No warnings from that run.'}</div>`;
   } catch (error) {
-    console.log('NEON API unavailable');
-  }
-
-  try {
-    // Try to fetch CDC disease surveillance data
-    // NOTE: dataset id 'r8kz-f6p4' currently 404s on data.cdc.gov (verified 2026-08-13) -
-    // the dataset was likely renamed, retired, or migrated. Needs a real, current dataset id.
-    const cdcResponse = await fetch('https://data.cdc.gov/api/views/r8kz-f6p4/rows.json?limit=50000');
-    
-    if (cdcResponse.ok) {
-      cdcSuccess = true;
-      console.log('CDC API available');
-    }
-  } catch (error) {
-    console.log('CDC API unavailable');
-  }
-
-  // Display status based on what was successful
-  if (neonSuccess && cdcSuccess) {
-    statusDiv.innerHTML = '<div class="update-status update-success">✓ Connected to NEON & CDC APIs! Data is up to date.</div>';
-  } else if (neonSuccess) {
-    statusDiv.innerHTML = '<div class="update-status update-info">ℹ NEON data updated. CDC data using local sample.</div>';
-  } else if (cdcSuccess) {
-    statusDiv.innerHTML = '<div class="update-status update-info">ℹ CDC data updated. NEON data using local sample.</div>';
-  } else {
-    statusDiv.innerHTML = '<div class="update-status update-info">ℹ Using local sample data. Real-time updates require NEON & CDC API access.</div>';
+    statusDiv.innerHTML = '<div class="update-status update-info">ℹ No data snapshot found yet on this deployment - showing bundled local sample data. Run the ingest job (see data-pipeline/README.md) to generate one.</div>';
   }
 
   fetchBtn.innerHTML = originalText;
   fetchBtn.disabled = false;
 
-  // Auto-hide status after 5 seconds
   setTimeout(() => {
     if (statusDiv.innerHTML) statusDiv.innerHTML = '';
-  }, 5000);
+  }, 8000);
 }
 
 // Initialize on load
@@ -2192,6 +2230,7 @@ window.addEventListener('load', () => {
   state.data = sampleData;
   document.getElementById('loading').style.display = 'none';
   showPage('siteSelection');
+  loadLiveDataSnapshots(); // non-blocking - dashboard is already usable with sample data
 });
 </script>
  <script>(function(){function c(){var b=a.contentDocument||a.contentWindow.document;if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'9fb33dab8225e716',t:'MTc3ODY5MTg1Mi4wMDAwMDA='};var a=document.createElement('script');a.nonce='';a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
