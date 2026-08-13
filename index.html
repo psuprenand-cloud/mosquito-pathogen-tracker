@@ -616,7 +616,8 @@ const sampleData = {
     { name: "Aedes albopictus", tested: 620, positive: 5 },
     { name: "Aedes vexans", tested: 310, positive: 2 }
   ]
-},
+}
+ }, // <-- closes the "diseases" object (this brace was missing, which broke the entire script)
   // Site-specific climate profiles (will be populated dynamically)
   siteClimateProfiles: {},
   monthlyData: {
@@ -2140,7 +2141,9 @@ async function checkForUpdates() {
 
   try {
     // Try to fetch real NEON mosquito data
-    const neonResponse = await fetch('https://data.neonscience.org/api/v0/products/DP1.20107.001');
+    // NOTE: DP1.20107.001 is NEON's Fish electrofishing/netting product, not mosquitoes.
+    // The correct product ID for mosquito pathogen status is DP1.10041.001.
+    const neonResponse = await fetch('https://data.neonscience.org/api/v0/products/DP1.10041.001');
     
     if (neonResponse.ok) {
       neonSuccess = true;
@@ -2152,6 +2155,8 @@ async function checkForUpdates() {
 
   try {
     // Try to fetch CDC disease surveillance data
+    // NOTE: dataset id 'r8kz-f6p4' currently 404s on data.cdc.gov (verified 2026-08-13) -
+    // the dataset was likely renamed, retired, or migrated. Needs a real, current dataset id.
     const cdcResponse = await fetch('https://data.cdc.gov/api/views/r8kz-f6p4/rows.json?limit=50000');
     
     if (cdcResponse.ok) {
