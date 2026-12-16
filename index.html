@@ -671,6 +671,43 @@ const sampleData = {
   }
 };
 
+// The bundled (illustrative) disease/species numbers. When the monthly NEON
+// snapshot has real test results for the selected site, selectSite() layers
+// that site's real numbers on top of these.
+const bundledDiseases = sampleData.diseases;
+
+// Real NEON data for one site from data/neon_mosquito_snapshot.json, or null.
+function liveSite(siteId) {
+  const snap = state.liveNeonSnapshot;
+  return (snap && snap.sites && snap.sites[siteId]) || null;
+}
+
+function formatMonth(ym) {
+  if (!ym) return '';
+  const [y, m] = ym.split('-').map(Number);
+  return new Date(y, m - 1, 1).toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
+}
+
+// Replace modelled mosquito counts with real NEON trap counts when available.
+function applyLiveAbundance(site, profile) {
+  const live = liveSite(site.id);
+  if (!live || !live.abundance) return profile;
+  const a = live.abundance;
+  profile.monthlyMosquitoes = a.monthlyMeanPerTrapNight.slice();
+  const years = Object.keys(a.annual).sort().slice(-11);
+  if (years.length >= 2) {
+    profile.annualYears = years.map(Number);
+    profile.annualMosquitoes = years.map(y => a.annual[y].mosquitoes);
+    profile.annualInfections = profile.annualMosquitoes.slice();
+  }
+  const m = profile.monthlyMosquitoes;
+  profile.seasonalMosquitoes = [
+    (m[0] + m[1] + m[11]) / 3, (m[2] + m[3] + m[4]) / 3, (m[5] + m[6] + m[7]) / 3, (m[8] + m[9] + m[10]) / 3
+  ];
+  profile.isLiveAbundance = true;
+  return profile;
+}
+
 // Generate site-specific climate profiles based on ecosystem and location
 function generateSiteClimateData(site) {
   const key = site.id;
@@ -914,6 +951,7 @@ function generateSiteClimateData(site) {
     ]
   };
 
+  applyLiveAbundance(site, profile_data);
   sampleData.siteClimateProfiles[key] = profile_data;
   return profile_data;
 }
@@ -1002,6 +1040,16 @@ function updateDashboardMapForDisease() {
 function renderInfectionOverlay(disease, diseaseData) {
   // Calculate site-specific infection rates with variation
   const siteInfectionRates = sampleData.sites.map((site, siteIndex) => {
+    // Real NEON results for this site, when the monthly snapshot has them
+    const live = liveSite(site.id);
+    if (live && live.pathogen) {
+      const d = live.pathogen.diseases[disease];
+      if (!d) return { site, rate: 0 };
+      const tested = d.species.reduce((sum, s) => sum + s.tested, 0);
+      const positive = d.species.reduce((sum, s) => sum + s.positive, 0);
+      return { site, rate: tested > 0 ? (positive / tested) * 100 : 0 };
+    }
+
     // Only include sites that have this disease
     if (!site.diseases.includes(disease)) {
       return { site, rate: 0 };
@@ -1238,18 +1286,40 @@ function switchMapOverlay(mode) {
 
 function selectSite(site) {
   state.selectedSite = site;
+
+  // Use this site's real NEON pathogen tests when the monthly snapshot has them.
+  const live = liveSite(site.id);
+  let siteDiseases = site.diseases;
+  let sourceNote;
+  if (live && live.pathogen && Object.keys(live.pathogen.diseases).length) {
+    sampleData.diseases = Object.assign({}, bundledDiseases, live.pathogen.diseases);
+    siteDiseases = Object.keys(live.pathogen.diseases).sort((a, b) => {
+      const t = d => live.pathogen.diseases[d].species.reduce((s, x) => s + x.tested, 0);
+      return t(b) - t(a);
+    });
+    sourceNote = `<span style="color:#2e5339"><strong>Data:</strong> real NEON pathogen tests, ${formatMonth(live.pathogen.firstMonth)} – ${formatMonth(live.pathogen.lastMonth)}. "Positive" counts positive pools; "Tested" counts mosquitoes tested.</span>`;
+  } else {
+    sampleData.diseases = bundledDiseases;
+    sourceNote = '<span style="opacity:0.75"><strong>Data:</strong> illustrative sample values (no NEON pathogen test results for this site in the latest snapshot).</span>';
+  }
+  if (live && live.abundance) {
+    sourceNote += `<br><span style="color:#2e5339"><strong>Mosquito counts:</strong> real NEON CO₂-trap data through ${formatMonth(live.abundance.lastMonth)}.</span>`;
+  }
+  state.selectedSiteDiseases = siteDiseases;
+
   document.getElementById('siteTitle').textContent = site.name;
   document.getElementById('siteDetails').innerHTML = `
     <strong>Location:</strong> ${site.state}<br>
     <strong>Elevation:</strong> ${site.elevation}m<br>
-    <strong>Ecosystem:</strong> ${site.ecosystem}
+    <strong>Ecosystem:</strong> ${site.ecosystem}<br>
+    ${sourceNote}
   `;
 
   // Build disease comparison table with ALL diseases at this site
   const tbody = document.getElementById('diseaseTableBody');
   tbody.innerHTML = '';
 
-  site.diseases.forEach(disease => {
+  siteDiseases.forEach(disease => {
     const diseaseData = sampleData.diseases[disease];
     if (!diseaseData || !diseaseData.species) return;
 
@@ -1301,7 +1371,7 @@ function selectDisease(diseaseName) {
   tbody.innerHTML = '';
 
   species.forEach(s => {
-    const rate = ((s.positive / s.tested) * 100).toFixed(1);
+    const rate = s.tested > 0 ? ((s.positive / s.tested) * 100).toFixed(1) : '0.0';
     const row = document.createElement('tr');
     row.innerHTML = `
       <td><em style="color: #2e5339; font-size: 17px; font-weight: 600;">${s.name}</em></td>
@@ -1629,17 +1699,21 @@ function renderAnnualChart(siteData) {
   // Scale the annual infection data to this species' actual infection rate
   // The siteData.annualInfections represents total infections at the site
   // We scale it proportionally to this species' contribution
-  const speciesAnnualInfections = siteData.annualInfections.map(year => 
+  let speciesAnnualInfections = siteData.annualInfections.map(year =>
     Math.round(year * speciesInfectionRate)
   );
-  
+
   // Scale mosquitoes proportionally based on species prevalence
   // Assume this species makes up a portion of the total catch proportional to its tested count
   const totalSpeciesTested = allSpeciesForDisease.reduce((sum, s) => sum + s.tested, 0);
   const speciesProportionOfCatch = selectedSpeciesData.tested / totalSpeciesTested;
-  const speciesAnnualMosquitoes = siteData.annualMosquitoes.map(year => 
+  const speciesAnnualMosquitoes = siteData.annualMosquitoes.map(year =>
     Math.round(year * speciesProportionOfCatch)
   );
+  if (siteData.isLiveAbundance) {
+    // Real catch: estimated infected = this species' catch x its observed positive-pool rate.
+    speciesAnnualInfections = speciesAnnualMosquitoes.map(n => Math.round(n * speciesInfectionRate));
+  }
 
   state.charts.annual = new Chart(ctx, {
     type: 'line',
@@ -2122,72 +2196,80 @@ function renderProjectionChart(siteData) {
 }
 
 // ---------------------------------------------------------------------------
-// Live data loading. This dashboard does NOT call NEON/CDC directly from the
-// browser (that was the old behavior, and it never actually worked - see the
-// data-pipeline/ folder's README for why). Instead, a separate scheduled job
-// (data-pipeline/ingest.js, run by the GitHub Action in
-// .github/workflows/refresh-data.yml) downloads fresh NEON + CDC data on a
-// schedule and commits small JSON snapshots into ./data/. This page just reads
-// those local files. If they don't exist yet (you haven't run the ingest job
-// on this repo), everything falls back to the embedded sample data below with
-// no error - the dashboard should always be usable, live data or not.
+// Live data loading. The browser does not call NEON directly. Once a month the
+// GitHub Action in .github/workflows/refresh-data.yml runs
+// data-pipeline/ingest.js, which downloads any new NEON mosquito and pathogen
+// data and commits small JSON snapshots into ./data/. This page reads those
+// files. If they don't exist yet, everything falls back to the bundled sample
+// data with no error, so the dashboard is always usable.
 // ---------------------------------------------------------------------------
+
+function nextMonthlyRefresh() {
+  // Matches the cron in refresh-data.yml: 09:17 UTC on the 3rd of each month.
+  const now = new Date();
+  let next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 3, 9, 17));
+  if (next <= now) next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 3, 9, 17));
+  return next.toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' });
+}
+
+async function fetchJson(url) {
+  try {
+    const res = await fetch(url, { cache: 'no-store' });
+    return res.ok ? await res.json() : null;
+  } catch (e) {
+    return null;
+  }
+}
 
 async function loadLiveDataSnapshots() {
   const badge = document.getElementById('dataSourceBadge');
-  let manifest = null;
-  let cdcSnapshot = null;
-  let neonSnapshot = null;
-
-  try {
-    const manifestRes = await fetch('./data/manifest.json', { cache: 'no-store' });
-    if (manifestRes.ok) manifest = await manifestRes.json();
-  } catch (e) { /* no snapshot yet - fine, we fall back below */ }
+  const manifest = await fetchJson('./data/manifest.json');
 
   if (!manifest) {
-    badge.textContent = 'Data source: bundled local sample data (no live snapshot found - see data-pipeline/README.md to set one up)';
+    badge.textContent = 'Data source: bundled sample data (the monthly NEON refresh has not run on this site yet)';
     return;
   }
 
-  try {
-    const cdcRes = await fetch('./data/cdc_arbovirus_snapshot.json', { cache: 'no-store' });
-    if (cdcRes.ok) cdcSnapshot = await cdcRes.json();
-  } catch (e) { console.warn('Could not load CDC snapshot:', e); }
+  const [neonSnapshot, cdcSnapshot] = await Promise.all([
+    fetchJson('./data/neon_mosquito_snapshot.json'),
+    fetchJson('./data/cdc_arbovirus_snapshot.json')
+  ]);
 
-  try {
-    const neonRes = await fetch('./data/neon_mosquito_snapshot.json', { cache: 'no-store' });
-    if (neonRes.ok) neonSnapshot = await neonRes.json();
-  } catch (e) { console.warn('Could not load NEON snapshot:', e); }
-
-  state.liveNeonSnapshot = neonSnapshot; // kept for console inspection / future per-site wiring
+  state.liveNeonSnapshot = neonSnapshot;
   state.liveCdcSnapshot = cdcSnapshot;
+  state.liveManifest = manifest;
+  // Rebuild any per-site profiles that were generated before the snapshot arrived.
+  sampleData.siteClimateProfiles = {};
 
+  // Optional: a CDC snapshot of human case counts, if one is ever added.
   let mergedCdcDiseases = 0;
   if (cdcSnapshot) {
     for (const [disease, entry] of Object.entries(cdcSnapshot)) {
       if (!entry || !entry.available || !entry.humanCasesByYear) continue;
       const years = Object.keys(entry.humanCasesByYear).map(Number).sort((a, b) => a - b);
-      if (!years.length) continue;
-      // Only overwrite if the disease already exists in the chart data, so we don't
-      // introduce a disease the rest of the app (site/species lists) doesn't know about.
-      if (sampleData.cdcData[disease]) {
-        sampleData.cdcData[disease] = {
-          humanCases: years.map(y => entry.humanCasesByYear[String(y)]),
-          humanDeaths: sampleData.cdcData[disease].humanDeaths || years.map(() => 0),
-          years
-        };
-        mergedCdcDiseases++;
-      }
+      if (!years.length || !sampleData.cdcData[disease]) continue;
+      sampleData.cdcData[disease] = {
+        humanCases: years.map(y => entry.humanCasesByYear[String(y)]),
+        humanDeaths: sampleData.cdcData[disease].humanDeaths || years.map(() => 0),
+        years
+      };
+      mergedCdcDiseases++;
     }
   }
 
   const refreshedAt = manifest.generatedAt ? new Date(manifest.generatedAt).toLocaleDateString() : 'unknown date';
-  if (mergedCdcDiseases > 0 || neonSnapshot) {
-    badge.textContent = `Data source: live NEON/CDC snapshot refreshed ${refreshedAt}` +
-      (mergedCdcDiseases > 0 ? ` (${mergedCdcDiseases} disease${mergedCdcDiseases === 1 ? '' : 's'} using real CDC case counts)` : ' (CDC data pending - see manifest warnings)') +
-      (neonSnapshot ? '. Real per-site NEON species data is loaded in state.liveNeonSnapshot but not yet wired into the charts - see data-pipeline/README.md "Next step".' : '');
+  const sites = neonSnapshot && neonSnapshot.sites ? Object.keys(neonSnapshot.sites) : [];
+  const onMap = sampleData.sites.filter(s => sites.includes(s.id)).length;
+  if (sites.length) {
+    const n = manifest.neon || {};
+    badge.textContent = `Data source: NEON, refreshed monthly. Last refresh ${refreshedAt}` +
+      ` · ${onMap} of ${sampleData.sites.length} mapped sites have real data` +
+      (n.latestAbundanceMonth ? ` · mosquito counts through ${formatMonth(n.latestAbundanceMonth)}` : '') +
+      (n.latestPathogenMonth ? ` · pathogen tests through ${formatMonth(n.latestPathogenMonth)}` : '') +
+      (mergedCdcDiseases ? ` · CDC human cases for ${mergedCdcDiseases} disease(s)` : '') +
+      ` · next refresh ${nextMonthlyRefresh()}`;
   } else {
-    badge.textContent = `Data source: bundled local sample data (snapshot from ${refreshedAt} had no usable entries - check data/manifest.json warnings)`;
+    badge.textContent = `Data source: bundled sample data (the ${refreshedAt} refresh found no usable NEON data; see data/manifest.json)`;
   }
 }
 
@@ -2196,17 +2278,26 @@ async function checkForUpdates() {
   const fetchBtn = event.target.closest('button');
   const originalText = fetchBtn.innerHTML;
 
-  fetchBtn.innerHTML = '<span class="loading-spinner"></span>Checking snapshot...';
+  fetchBtn.innerHTML = '<span class="loading-spinner"></span>Checking for new data...';
   fetchBtn.disabled = true;
 
-  try {
-    const res = await fetch('./data/manifest.json', { cache: 'no-store' });
-    if (!res.ok) throw new Error('no manifest');
-    const manifest = await res.json();
+  const previous = state.liveManifest && state.liveManifest.generatedAt;
+  await loadLiveDataSnapshots();
+  const manifest = state.liveManifest;
+
+  if (!manifest) {
+    statusDiv.innerHTML = '<div class="update-status update-info">ℹ No NEON data refresh has run on this site yet, so it is showing bundled sample data. The refresh runs automatically once a month (or from the repository\'s Actions tab).</div>';
+  } else {
     const refreshedAt = manifest.generatedAt ? new Date(manifest.generatedAt).toLocaleString() : 'unknown time';
-    statusDiv.innerHTML = `<div class="update-status update-info">ℹ This page reads a data snapshot refreshed on a schedule, not a live API call. Last refresh: ${refreshedAt}. ${manifest.warningCount ? manifest.warningCount + ' warning(s) from that run - see data/manifest.json.' : 'No warnings from that run.'}</div>`;
-  } catch (error) {
-    statusDiv.innerHTML = '<div class="update-status update-info">ℹ No data snapshot found yet on this deployment - showing bundled local sample data. Run the ingest job (see data-pipeline/README.md) to generate one.</div>';
+    const isNew = previous && manifest.generatedAt !== previous;
+    const n = manifest.neon || {};
+    statusDiv.innerHTML = `<div class="update-status ${isNew ? 'update-success' : 'update-info'}">` +
+      (isNew ? '✓ Newer data loaded. ' : '✓ You have the latest data. ') +
+      `NEON data is refreshed automatically once a month; last refresh ${refreshedAt}` +
+      (n.latestAbundanceMonth ? `, with mosquito counts through ${formatMonth(n.latestAbundanceMonth)}` : '') +
+      `. Next scheduled refresh: ${nextMonthlyRefresh()}.` +
+      (manifest.complete === false ? ' (The last refresh was partial; the next one will finish downloading the backlog.)' : '') +
+      '</div>';
   }
 
   fetchBtn.innerHTML = originalText;
@@ -2214,7 +2305,7 @@ async function checkForUpdates() {
 
   setTimeout(() => {
     if (statusDiv.innerHTML) statusDiv.innerHTML = '';
-  }, 8000);
+  }, 10000);
 }
 
 // Initialize on load
