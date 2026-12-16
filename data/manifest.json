@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-16T17:33:39.943Z",
+  "generatedAt": "2026-12-16T19:19:34.260Z",
   "schedule": "Monthly (GitHub Action .github/workflows/refresh-data.yml)",
   "complete": true,
   "neon": {
@@ -7,12 +7,44 @@
     "sitesWithPathogenTests": 41,
     "latestAbundanceMonth": "2026-11",
     "latestPathogenMonth": "2022-11",
-    "siteMonthsDownloadedThisRun": 2745,
-    "apiRequestsThisRun": 14686,
+    "siteMonthsDownloadedThisRun": 6033,
+    "apiRequestsThisRun": 33809,
     "pathogenTestsLinkedToSpeciesThisRun": 4516,
     "pathogenTestsWithoutSpeciesThisRun": 0,
-    "sitesWithWeather": 20,
+    "sitesWithWeather": 47,
     "latestWeatherMonth": "2026-11"
+  },
+  "weatherProducts": {
+    "DP4.00001.001": {
+      "sitesListed": 20,
+      "tried": 2275,
+      "gotValue": 2235
+    },
+    "DP1.00002.001": {
+      "sitesListed": 80,
+      "tried": 3565,
+      "gotValue": 3437
+    },
+    "DP1.00098.001": {
+      "sitesListed": 80,
+      "tried": 3521,
+      "gotValue": 3187
+    },
+    "DP1.00045.001": {
+      "sitesListed": 44,
+      "tried": 4418,
+      "gotValue": 4307
+    },
+    "DP1.00044.001": {
+      "sitesListed": 24,
+      "tried": 1073,
+      "gotValue": 877
+    },
+    "DP1.00006.001": {
+      "sitesListed": 0,
+      "tried": 0,
+      "gotValue": 0
+    }
   },
   "cdcLatestYear": {
     "West Nile Virus": "2024",
@@ -259,6 +291,53 @@
       "archiveFacilityID",
       "deprecatedVialID"
     ],
+    "SAAT_30min": [
+      "startDateTime",
+      "endDateTime",
+      "tempSingleMean",
+      "tempSingleMinimum",
+      "tempSingleMaximum",
+      "tempSingleVariance",
+      "tempSingleNumPts",
+      "tempSingleExpUncert",
+      "tempSingleStdErMean",
+      "finalQF"
+    ],
+    "RH_30min": [
+      "startDateTime",
+      "endDateTime",
+      "RHMean",
+      "RHMinimum",
+      "RHMaximum",
+      "RHVariance",
+      "RHNumPts",
+      "RHExpUncert",
+      "RHStdErMean",
+      "RHFinalQF",
+      "tempRHMean",
+      "tempRHMinimum",
+      "tempRHMaximum",
+      "tempRHVariance",
+      "tempRHNumPts",
+      "tempRHExpUncert",
+      "tempRHStdErMean",
+      "tempRHFinalQF",
+      "dewTempMean",
+      "dewTempMinimum",
+      "dewTempMaximum",
+      "dewTempVariance",
+      "dewTempNumPts",
+      "dewTempExpUncert",
+      "dewTempStdErMean",
+      "dewTempFinalQF"
+    ],
+    "TIPPRE_30min": [
+      "startDateTime",
+      "endDateTime",
+      "precipBulk",
+      "precipBulkExpUncert",
+      "finalQF"
+    ],
     "mos_identificationHistory": [
       "uid",
       "identificationTable",
@@ -307,37 +386,12 @@
       "wssDewTempNumPts",
       "dewTempQF"
     ],
-    "wss_monthly_temp": [
-      "yearMonth",
-      "wssTempTripleMean",
-      "wssTempTripleMinimum",
-      "wssTempTripleMaximum",
-      "wssTempTripleVariance",
-      "wssTempTripleStdErMean",
-      "wssTempTripleNumPts",
-      "tempTripleQF"
-    ],
-    "wss_monthly_humid": [
-      "yearMonth",
-      "wssRHMean",
-      "wssRHMinimum",
-      "wssRHMaximum",
-      "wssRHVariance",
-      "wssRHStdErMean",
-      "wssRHNumPts",
-      "RHQF",
-      "wssDewTempMean",
-      "wssDewTempMinimum",
-      "wssDewTempMaximum",
-      "wssDewTempVariance",
-      "wssDewTempStdErMean",
-      "wssDewTempNumPts",
-      "dewTempQF"
-    ],
-    "wss_monthly_precip": [
-      "yearMonth",
-      "wssPrecipTotal",
-      "precipQF"
+    "WEIPRE_60min": [
+      "startDateTime",
+      "endDateTime",
+      "precipBulk",
+      "precipBulkExpUncert",
+      "finalQF"
     ],
     "wss_daily_precip": [
       "date",
@@ -345,7 +399,7 @@
       "precipQF"
     ]
   },
-  "runSeconds": 1852,
+  "runSeconds": 4220,
   "warningCount": 0,
   "warnings": []
 }
