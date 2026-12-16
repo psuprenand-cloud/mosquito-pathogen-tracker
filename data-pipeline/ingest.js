@@ -20,7 +20,7 @@
  *   NEON_API_TOKEN     NEON API token - raises NEON's rate limit a lot. Free at
  *                      https://data.neonscience.org (My Account > API token).
  *   NEON_START_YEAR    Earliest year to pull (default 2014).
- *   MAX_NEW_MONTHS     Cap on site-months downloaded per run (default 4000) so a
+ *   MAX_NEW_MONTHS     Cap on site-months downloaded per run (default 15000) so a
  *                      first run can't exceed the GitHub job time limit; the
  *                      next run picks up where this one stopped.
  *   REVISIT_MONTHS     How many of the newest months per site to re-download
@@ -37,7 +37,7 @@ const path = require('path');
 const API = (process.env.NEON_API_BASE || 'https://data.neonscience.org/api/v0').replace(/\/$/, '');
 const TOKEN = process.env.NEON_API_TOKEN || '';
 const START_YEAR = parseInt(process.env.NEON_START_YEAR || '2014', 10);
-const MAX_NEW_MONTHS = parseInt(process.env.MAX_NEW_MONTHS || '4000', 10);
+const MAX_NEW_MONTHS = parseInt(process.env.MAX_NEW_MONTHS || '15000', 10);
 const REVISIT_MONTHS = parseInt(process.env.REVISIT_MONTHS || '3', 10);
 const FULL_REFRESH = /^(1|true|yes)$/i.test(process.env.FULL_REFRESH || '');
 
@@ -48,10 +48,11 @@ const CACHE_DIR = path.join(DATA_DIR, 'neon_cache');
 const ABUNDANCE = 'DP1.10043.001';
 const PATHOGEN = 'DP1.10041.001';
 
-// Bump when the per-month summary format changes so old cache entries are rebuilt.
-const CACHE_VERSION = 2;
+// Bump when a per-month summary format changes so old cache entries are rebuilt.
+const CACHE_VERSION = { [ABUNDANCE]: 2, [PATHOGEN]: 3 };
 
 const warnings = [];
+const tableColumns = {}; // table name -> column names seen (written to manifest for troubleshooting)
 function warn(msg) {
   warnings.push(msg);
   console.warn('WARN:', msg);
@@ -173,15 +174,22 @@ async function getProductSites(productCode) {
 }
 
 // Returns { tableName: rows[] } for the requested tables in one site-month.
-async function getMonthTables(productCode, site, month, tables) {
-  const body = await httpGet(`${API}/data/${productCode}/${site}/${month}?package=basic`, { json: true });
-  const files = (body.data && body.data.files) || [];
+// Pass tables = null to get every data table in the package.
+async function getMonthTables(productCode, site, month, tables, pkg = 'basic') {
+  const body = await httpGet(`${API}/data/${productCode}/${site}/${month}?package=${pkg}`, { json: true });
+  const files = ((body.data && body.data.files) || []).filter(f => f.name.endsWith('.csv'));
+  const tableOf = name => {
+    const m = name.match(/\.(mos_[A-Za-z]+)\./);
+    return m ? m[1] : null;
+  };
+  const wanted = tables || [...new Set(files.map(f => tableOf(f.name)).filter(Boolean))];
   const out = {};
-  for (const table of tables) {
-    const file = files.find(f => f.name.includes(`.${table}.`) && f.name.endsWith('.csv'));
+  for (const table of wanted) {
+    const file = files.find(f => tableOf(f.name) === table);
     if (!file) { out[table] = null; continue; }
     const text = await httpGet(file.url, { neon: false });
     out[table] = parseCsv(text);
+    if (out[table].length && !tableColumns[table]) tableColumns[table] = Object.keys(out[table][0]);
   }
   return out;
 }
@@ -206,7 +214,8 @@ const PATHOGEN_MAP = [
   [/^flavivirus/i, 'Flavivirus (genus-level screen)'],
   [/^alphavirus/i, 'Alphavirus (genus-level screen)'],
   [/^orthobunyavirus/i, 'Orthobunyavirus (genus-level screen)'],
-  [/^bunyavirus/i, 'Orthobunyavirus (genus-level screen)']
+  [/^bunyavirus/i, 'Orthobunyavirus (genus-level screen)'],
+  [/^(unknown )?virus$/i, 'Unidentified virus']
 ];
 
 function diseaseName(raw) {
@@ -242,33 +251,73 @@ async function summariseAbundanceMonth(site, month) {
 
   let estimatedTotal = 0;
   const species = {};
-  const testingIdToSpecies = {};
   for (const r of ids) {
     const sci = field(r, 'scientificName');
     const count = num(field(r, 'individualCount')) || 0;
     const factor = scale[field(r, 'subsampleID')] || 1;
     estimatedTotal += count * factor;
     if (sci) species[sci] = (species[sci] || 0) + count * factor;
-    const tid = field(r, 'testingID');
-    if (tid && sci) testingIdToSpecies[tid] = sci;
   }
 
   return {
-    v: CACHE_VERSION,
+    v: CACHE_VERSION[ABUNDANCE],
     trapEvents,
     mosquitoes: Math.round(estimatedTotal),
-    species: Object.fromEntries(Object.entries(species).map(([k, v]) => [k, Math.round(v)])),
-    testingIdToSpecies
+    species: Object.fromEntries(Object.entries(species).map(([k, v]) => [k, Math.round(v)]))
   };
 }
 
-async function summarisePathogenMonth(site, month, abundanceCache) {
+// Build testingID -> species for one site-month from the trapping product.
+// NEON records, for each identified subsample, the testingID of the pathogen
+// pool it went into. Depending on the release that column sits in the processed
+// or the raw identification table, so look in every table that has one.
+async function testingIdSpeciesMap(site, month) {
+  let tables;
+  try {
+    tables = await getMonthTables(ABUNDANCE, site, month, null, 'expanded');
+  } catch (e) {
+    return { byTestingId: {}, bySubsample: {} };
+  }
+  // subsampleID -> species, only where the subsample holds a single species
+  // (otherwise the match would be a guess).
+  const subSpecies = {};
+  for (const rows of Object.values(tables)) {
+    for (const r of rows || []) {
+      const sub = field(r, 'subsampleID');
+      const sci = field(r, 'scientificName');
+      if (sub && sci) (subSpecies[sub] = subSpecies[sub] || new Set()).add(sci);
+    }
+  }
+  const bySubsample = {};
+  for (const [sub, set] of Object.entries(subSpecies)) if (set.size === 1) bySubsample[sub] = [...set][0];
+  const votes = {};
+  for (const rows of Object.values(tables)) {
+    for (const r of rows || []) {
+      const tid = field(r, 'testingID');
+      if (!tid) continue;
+      const sci = field(r, 'scientificName') || bySubsample[field(r, 'subsampleID')];
+      if (!sci) continue;
+      const n = num(field(r, 'individualCount')) || 1;
+      votes[tid] = votes[tid] || {};
+      votes[tid][sci] = (votes[tid][sci] || 0) + n;
+    }
+  }
+  const byTestingId = {};
+  for (const [tid, v] of Object.entries(votes)) {
+    byTestingId[tid] = Object.entries(v).sort((a, b) => b[1] - a[1])[0][0];
+  }
+  return { byTestingId, bySubsample };
+}
+
+const speciesLinkStats = { linked: 0, unlinked: 0 };
+
+async function summarisePathogenMonth(site, month) {
   const t = await getMonthTables(PATHOGEN, site, month, ['mos_pathogenpooling', 'mos_pathogenresults']);
   const pooling = t.mos_pathogenpooling || [];
   const results = t.mos_pathogenresults || [];
-  if (!results.length) return { v: CACHE_VERSION, byDisease: {} };
+  if (!results.length) return { v: CACHE_VERSION[PATHOGEN], byDisease: {} };
 
-  // Vial -> { poolSize, species }
+  // Vial -> pool size, testingID and (if NEON put it there) species
   const vials = {};
   for (const r of pooling) {
     const vial = field(r, 'testingVialID');
@@ -276,53 +325,46 @@ async function summarisePathogenMonth(site, month, abundanceCache) {
     vials[vial] = {
       poolSize: num(field(r, 'poolSize')) || 0,
       testingID: field(r, 'testingID'),
+      subsampleID: field(r, 'subsampleID'),
       species: field(r, 'scientificName')
     };
   }
 
-  // Species usually lives in the trapping product, linked by testingID.
-  let idMap = (abundanceCache[month] && abundanceCache[month].testingIdToSpecies) || null;
   const needsJoin = results.some(r => !field(r, 'scientificName') &&
     !(vials[field(r, 'testingVialID')] || {}).species);
-  if (needsJoin && !idMap) {
-    try {
-      idMap = (await summariseAbundanceMonth(site, month)).testingIdToSpecies;
-    } catch (e) {
-      idMap = {};
-    }
-  }
-  idMap = idMap || {};
+  const link = needsJoin ? await testingIdSpeciesMap(site, month) : { byTestingId: {}, bySubsample: {} };
 
   const byDisease = {};
-  const seenVialDisease = new Set();
+  const counted = {}; // vial|disease -> { s, positive }
   for (const r of results) {
     const vialId = field(r, 'testingVialID');
     const disease = diseaseName(field(r, 'testPathogenName', 'pathogenName'));
     const key = `${vialId}|${disease}`;
-    const result = field(r, 'testResult', 'finalResult');
-    const positive = /^pos/i.test(result);
+    const positive = /^pos/i.test(field(r, 'testResult', 'finalResult'));
+
+    if (counted[key]) {
+      // Replicate test of the same vial: count the vial once, positive if any replicate was.
+      if (positive && !counted[key].positive) { counted[key].s.positive += 1; counted[key].positive = true; }
+      continue;
+    }
 
     const vial = vials[vialId] || {};
     const testingID = field(r, 'testingID') || vial.testingID;
-    const sci = field(r, 'scientificName') || vial.species || idMap[testingID] || 'Species not recorded';
+    const sci = field(r, 'scientificName') || vial.species ||
+      link.byTestingId[testingID] || link.bySubsample[vial.subsampleID] || '';
+    if (sci) speciesLinkStats.linked++; else speciesLinkStats.unlinked++;
+    const name = sci || 'Species not recorded';
     const poolSize = vial.poolSize || num(field(r, 'poolSize')) || 0;
 
     const d = byDisease[disease] || (byDisease[disease] = {});
-    const s = d[sci] || (d[sci] = { tested: 0, positive: 0, pools: 0 });
-    // A vial can have several replicate tests for the same pathogen; count it once,
-    // and call it positive if any replicate was positive.
-    if (!seenVialDisease.has(key)) {
-      seenVialDisease.add(key);
-      s.tested += poolSize;
-      s.pools += 1;
-      if (positive) { s.positive += 1; s._pos = s._pos || {}; s._pos[key] = true; }
-    } else if (positive && !(s._pos && s._pos[key])) {
-      s.positive += 1; s._pos = s._pos || {}; s._pos[key] = true;
-    }
+    const s = d[name] || (d[name] = { tested: 0, positive: 0, pools: 0 });
+    s.tested += poolSize;
+    s.pools += 1;
+    if (positive) s.positive += 1;
+    counted[key] = { s, positive };
   }
-  for (const d of Object.values(byDisease)) for (const s of Object.values(d)) delete s._pos;
 
-  return { v: CACHE_VERSION, byDisease };
+  return { v: CACHE_VERSION[PATHOGEN], byDisease };
 }
 
 // ---------------------------------------------------------------------------
@@ -339,13 +381,14 @@ function readCache(product, site) {
 function writeCache(product, site, cache) {
   const p = cachePath(product, site);
   fs.mkdirSync(path.dirname(p), { recursive: true });
+  for (const e of Object.values(cache)) if (e) delete e.testingIdToSpecies;
   const sorted = Object.fromEntries(Object.keys(cache).sort().map(k => [k, cache[k]]));
   fs.writeFileSync(p, JSON.stringify(sorted));
 }
 
-function monthsToFetch(available, cache) {
-  const revisit = new Set(available.slice(-REVISIT_MONTHS));
-  return available.filter(m => !cache[m] || cache[m].v !== CACHE_VERSION || revisit.has(m));
+function monthsToFetch(available, cache, version) {
+  const revisit = new Set(REVISIT_MONTHS > 0 ? available.slice(-REVISIT_MONTHS) : []);
+  return available.filter(m => !cache[m] || cache[m].v !== version || revisit.has(m));
 }
 
 // ---------------------------------------------------------------------------
@@ -361,6 +404,8 @@ function buildSiteSnapshot(abundance, pathogen) {
     const perMonthTraps = Array(12).fill(0);
     const annual = {};
     const speciesTotals = {};
+    const speciesByMonth = {};  // species -> [12] summed counts
+    const speciesByYear = {};   // species -> { year: count }
     for (const m of aMonths) {
       const e = abundance[m];
       const mi = parseInt(m.slice(5, 7), 10) - 1;
@@ -370,14 +415,30 @@ function buildSiteSnapshot(abundance, pathogen) {
       annual[y] = annual[y] || { mosquitoes: 0, trapEvents: 0 };
       annual[y].mosquitoes += e.mosquitoes;
       annual[y].trapEvents += e.trapEvents;
-      for (const [sp, n] of Object.entries(e.species || {})) speciesTotals[sp] = (speciesTotals[sp] || 0) + n;
+      for (const [sp, n] of Object.entries(e.species || {})) {
+        speciesTotals[sp] = (speciesTotals[sp] || 0) + n;
+        (speciesByMonth[sp] = speciesByMonth[sp] || Array(12).fill(0))[mi] += n;
+        const sy = speciesByYear[sp] = speciesByYear[sp] || {};
+        sy[y] = (sy[y] || 0) + n;
+      }
     }
+    // Keep per-species detail for the species the page can show (any species
+    // that was pathogen-tested here, plus the 30 most-caught).
+    const keep = new Set(Object.entries(speciesTotals).sort((a, b) => b[1] - a[1]).slice(0, 30).map(x => x[0]));
+    for (const e of Object.values(pathogen)) {
+      for (const bySp of Object.values(e.byDisease || {})) for (const sp of Object.keys(bySp)) if (speciesTotals[sp]) keep.add(sp);
+    }
+    const round1 = x => Math.round(x * 100) / 100;
     out.abundance = {
       // Mean mosquitoes caught per trap-night in each calendar month, across all years.
       monthlyMeanPerTrapNight: perMonthSum.map((s, i) => perMonthTraps[i] ? Math.round((s / perMonthTraps[i]) * 10) / 10 : 0),
       annual,
       topSpecies: Object.entries(speciesTotals).sort((a, b) => b[1] - a[1]).slice(0, 15)
         .map(([name, count]) => ({ name, count })),
+      // Per species: mean caught per trap-night in each calendar month, and total caught per year.
+      speciesMonthlyMeanPerTrapNight: Object.fromEntries([...keep].map(sp =>
+        [sp, speciesByMonth[sp].map((n, i) => perMonthTraps[i] ? round1(n / perMonthTraps[i]) : 0)])),
+      speciesAnnual: Object.fromEntries([...keep].map(sp => [sp, speciesByYear[sp]])),
       firstMonth: aMonths[0],
       lastMonth: aMonths[aMonths.length - 1]
     };
@@ -443,8 +504,8 @@ async function main() {
   for (const site of allSites) {
     const aCache = readCache(ABUNDANCE, site);
     const pCache = readCache(PATHOGEN, site);
-    const aTodo = monthsToFetch(abundanceSites[site] || [], aCache);
-    const pTodo = monthsToFetch(pathogenSites[site] || [], pCache);
+    const aTodo = monthsToFetch(abundanceSites[site] || [], aCache, CACHE_VERSION[ABUNDANCE]);
+    const pTodo = monthsToFetch(pathogenSites[site] || [], pCache, CACHE_VERSION[PATHOGEN]);
 
     if (aTodo.length || pTodo.length) console.log(`${site}: ${aTodo.length} abundance + ${pTodo.length} pathogen month(s) to fetch`);
 
@@ -462,7 +523,7 @@ async function main() {
     for (const month of pTodo) {
       if (budget <= 0) { incomplete = true; break; }
       try {
-        pCache[month] = await summarisePathogenMonth(site, month, aCache);
+        pCache[month] = await summarisePathogenMonth(site, month);
         budget--; fetched++;
       } catch (e) {
         warn(`${site} ${month} pathogen: ${e.message}`);
@@ -480,6 +541,9 @@ async function main() {
     if (snap.abundance || snap.pathogen) snapshotSites[site] = snap;
   }
 
+  if (speciesLinkStats.unlinked && !speciesLinkStats.linked) {
+    warn('No pathogen test could be linked to a mosquito species. Column names seen are listed under tableColumns.');
+  }
   if (incomplete) {
     warn(`Stopped after ${MAX_NEW_MONTHS} site-months to stay within the job time limit; the next run will continue where this one left off.`);
   }
@@ -511,8 +575,11 @@ async function main() {
       latestAbundanceMonth: latest('abundance'),
       latestPathogenMonth: latest('pathogen'),
       siteMonthsDownloadedThisRun: fetched,
-      apiRequestsThisRun: requestCount
+      apiRequestsThisRun: requestCount,
+      pathogenTestsLinkedToSpeciesThisRun: speciesLinkStats.linked,
+      pathogenTestsWithoutSpeciesThisRun: speciesLinkStats.unlinked
     },
+    tableColumns,
     runSeconds: Math.round((Date.now() - started) / 1000),
     warningCount: warnings.length,
     warnings: warnings.slice(0, 200)
