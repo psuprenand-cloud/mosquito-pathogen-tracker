@@ -11,10 +11,16 @@ month. The script downloads any new NEON data and commits small JSON files to
 |---|---|
 | DP1.10043.001 Mosquitoes sampled from CO2 traps | Monthly and annual mosquito counts per site, species catch, and the species behind each pathogen test |
 | DP1.10041.001 Mosquito pathogen status | Per-site, per-species pathogen tests: mosquitoes tested and positive pools |
+| DP4.00001.001 Summary weather statistics | Daily air temperature and humidity, averaged by month |
+| DP1.00006.001 Precipitation | Monthly rainfall (NEON took rainfall out of the summary product in 2025) |
 
 Files written:
 
-- `data/neon_mosquito_snapshot.json`: what the page reads
+- `data/neon_mosquito_snapshot.json`: what the page reads first (all sites, summary numbers)
+- `data/neon_sites/<SITE>.json`: one site's month-by-month catch and weather, used by the
+  season calendar (loaded only when someone opens that site)
+- `data/cdc_arbovirus_snapshot.json`: CDC human case counts, copied from
+  `data-pipeline/cdc_arbovirus_history.json`
 - `data/manifest.json`: refresh time, latest month available, and any warnings
 - `data/neon_cache/`: per-site, per-month summaries, so each run only downloads new months
 
@@ -56,3 +62,15 @@ NEON_START_YEAR=2022 node data-pipeline/ingest.js   # a quick, smaller pull
 
 Sites without NEON pathogen results keep showing the bundled sample values, and
 the page labels them that way.
+
+## CDC human case counts (update once a year)
+
+CDC doesn't offer its arboviral case counts as a data feed, so the numbers live in
+`data-pipeline/cdc_arbovirus_history.json`, copied from the CDC sources named in each
+entry. CDC publishes each year's final numbers the following summer, in its MMWR report
+"West Nile Virus and Other Nationally Notifiable Arboviral Diseases — United States, <year>"
+(Table 1), and on its Zika and chikungunya data pages. When a new report comes out, add
+that year's cases and deaths to the JSON file. The next monthly refresh picks them up.
+
+Dengue: CDC publishes yearly U.S. dengue counts before 2024 only in an interactive
+dashboard, so only 2024 is included.
