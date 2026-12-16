@@ -420,8 +420,9 @@ th {
     </div>
     <div class="chart-container">
      <h3>Climate Projections &amp; Disease Risk (30-Year Outlook)</h3>
-     <p style="font-size: 14px; color: #666; margin-bottom: 1rem;">Illustrative 30-year projection. It starts from this site's real NEON measurements and extends their recent trend, with an assumed warming of about 0.3 °C every 5 years. It is a scenario, not a forecast from a climate model.</p>
+     <p style="font-size: 14px; color: #666; margin-bottom: 1rem;">A scenario, not a forecast. It starts from this site's real NEON monthly temperatures, adds about 0.3 °C of warming every 5 years, and counts how many months a year are warm enough for mosquito activity and for virus transmission. Transmission of West Nile and related viruses peaks at about 23–26 °C and stops when it is much colder or hotter (Shocket et al., eLife 2020), so very hot sites can see mid-summer declines.</p>
      <canvas id="chartProjection"></canvas>
+     <div id="projectionNote" style="font-size: 15px; margin-top: 0.75rem; line-height: 1.5;"></div>
      <p style="font-size: 12px; color: #999; margin-top: 1rem; font-style: italic;">Note: Projections assume mid-range warming scenarios. Actual outcomes depend on climate policy, public health interventions, and ecological factors.</p>
     </div>
    </div>
@@ -1980,6 +1981,8 @@ function renderCharts() {
   document.getElementById('tempToggle').onchange = () => {
     state.isCelsius = !state.isCelsius;
     renderMonthlyChart(siteData);
+    renderProjectionChart(siteData);
+    renderSiteClimateText(siteData);
   };
 }
 
@@ -2452,111 +2455,120 @@ function renderCDCChart() {
       : `NEON has no ${disease} test results to plot.`);
 }
 
+// How suitable a monthly mean temperature is (0-1): zero below tMin, rising to 1
+// at tOpt, falling to zero at tMax. Approximate curves:
+//  - virus transmission (West Nile and related viruses): peaks near 24.5°C and
+//    stops below ~16°C and above ~34°C (Shocket et al. 2020, eLife: transmission
+//    of West Nile and five other temperate viruses peaks at 23-26°C);
+//  - mosquito activity (development, biting, survival): roughly 8°C to 36°C,
+//    best near 27°C. (Arctic and boreal Aedes are active at lower temperatures.)
+const THERMAL = {
+  mosquito: { tMin: 8, tOpt: 27, tMax: 36 },
+  transmission: { tMin: 16, tOpt: 24.5, tMax: 34 }
+};
+function thermalSuitability(t, c) {
+  if (t <= c.tMin || t >= c.tMax) return 0;
+  return t <= c.tOpt ? (t - c.tMin) / (c.tOpt - c.tMin) : (c.tMax - t) / (c.tMax - c.tOpt);
+}
+// Daily temperatures for a typical year, interpolated between monthly means
+// (each monthly mean placed at mid-month).
+function dailyTemps(monthlyTemps) {
+  const mid = [15, 45, 74, 105, 135, 166, 196, 227, 258, 288, 319, 349];
+  const out = [];
+  for (let d = 0; d < 365; d++) {
+    let i = mid.findIndex(m => m > d) - 1;
+    if (i === -2) i = 11; // after mid-December
+    const j = (i + 1) % 12;
+    const d0 = i === -1 ? mid[11] - 365 : mid[i];
+    const d1 = j === 0 && i !== -1 ? mid[0] + 365 : mid[j];
+    const t0 = monthlyTemps[i === -1 ? 11 : i], t1 = monthlyTemps[j];
+    out.push(t0 + (t1 - t0) * (d - d0) / (d1 - d0));
+  }
+  return out;
+}
+// Months per year when the daily mean is inside the curve's range (season length).
+function seasonMonths(days, warming, curve) {
+  return days.filter(t => t + warming > curve.tMin && t + warming < curve.tMax).length / 30.4;
+}
+// Total suitability over the year (used to scale mosquito numbers).
+function suitabilityTotal(days, warming, curve) {
+  return days.reduce((sum, t) => sum + thermalSuitability(t + warming, curve), 0);
+}
+
 function renderProjectionChart(siteData) {
   const ctx = document.getElementById('chartProjection').getContext('2d');
   if (state.charts.projection) state.charts.projection.destroy();
 
-  // Generate site-specific projections based on current trends
-  const currentPopulation = siteData.annualMosquitoes[siteData.annualMosquitoes.length - 1];
-  const currentInfections = siteData.annualInfections[siteData.annualInfections.length - 1];
-  
-  // Calculate trend: least-squares slope over the measured years, as a yearly
-  // fraction of the average, limited to +/-5% a year so one odd year can't dominate.
-  const series = siteData.annualMosquitoes;
-  const n = series.length;
-  const xMean = (n - 1) / 2;
-  const yMean = series.reduce((a, b) => a + b, 0) / n || 1;
-  let num = 0, den = 0;
-  series.forEach((y, i) => { num += (i - xMean) * (y - yMean); den += (i - xMean) ** 2; });
-  const yearOverYearGrowth = Math.max(-0.05, Math.min(0.05, den ? (num / den) / yMean : 0));
-
+  // Assumed warming: 0.3°C every 5 years (about 1.8°C over 30 years), a
+  // middle-of-the-road U.S. scenario. Rainfall is held at today's average,
+  // because projected rainfall changes differ in sign from region to region.
+  const WARMING_PER_YEAR = 0.06;
   const startYear = new Date().getFullYear();
-  const projectionYears = [0, 5, 10, 15, 20, 25, 30].map(k => startYear + k);
-  const projectedMosquitoPopulation = [];
-  const projectedDiseaseTransmission = [];
-  const projectedTemperatureC = [];
-  const projectedRainfallMM = [];
-  const projectedHabitatExpansion = [];
+  const steps = [0, 5, 10, 15, 20, 25, 30];
+  const years = steps.map(k => startYear + k);
+  const monthly = siteData.monthlyTemp; // real NEON normals where available
+  const baseTemp = monthly.reduce((a, b) => a + b, 0) / 12;
 
-  // Generate projections with site-specific growth rates
-  // Start from the average of the last 3 measured years rather than one year.
-  let basePop = Math.round(series.slice(-3).reduce((a, b) => a + b, 0) / Math.min(3, n));
-  const baseTemp = (siteData.seasonalTemp[0] + siteData.seasonalTemp[1] + siteData.seasonalTemp[2] + siteData.seasonalTemp[3]) / 4;
-  let currentTemp = baseTemp;
+  const days = dailyTemps(monthly);
+  const temps = steps.map(k => Math.round((baseTemp + k * WARMING_PER_YEAR) * 10) / 10);
+  const mosquitoMonths = steps.map(k => Math.round(seasonMonths(days, k * WARMING_PER_YEAR, THERMAL.mosquito) * 10) / 10);
+  const transmissionMonths = steps.map(k => Math.round(seasonMonths(days, k * WARMING_PER_YEAR, THERMAL.transmission) * 10) / 10);
+  // Transmission potential: how favourable the temperatures are across the year
+  // (100 = today), since past ~24.5°C each extra degree lowers transmission.
+  const tr0 = suitabilityTotal(days, 0, THERMAL.transmission);
+  const transmissionIndex = steps.map(k => (tr0 > 0 ? Math.round(suitabilityTotal(days, k * WARMING_PER_YEAR, THERMAL.transmission) / tr0 * 100) : 0));
 
-  for (let i = 0; i < projectionYears.length; i++) {
-    // Mosquito population growth
-    const mosquitoGrowth = basePop * Math.pow(1 + yearOverYearGrowth, i * 5);
-    projectedMosquitoPopulation.push(Math.round(mosquitoGrowth));
-
-    // Disease transmission (increases with population)
-    const transmissionGrowth = currentInfections * Math.pow(1 + yearOverYearGrowth, i * 5) * (1 + i * 0.05);
-    projectedDiseaseTransmission.push(Math.round(transmissionGrowth));
-
-    // Temperature increase (0.3°C per 5 years = 0.06°C/year)
-    const tempIncrease = currentTemp + (i * 0.06 * 5);
-    projectedTemperatureC.push(Math.round(tempIncrease * 10) / 10);
-
-    // Rainfall variation (±5% of current average)
-    const avgRainfall = (siteData.seasonalRainfall[0] + siteData.seasonalRainfall[1] + siteData.seasonalRainfall[2] + siteData.seasonalRainfall[3]) / 4 * 4;
-    const rainfallVariation = avgRainfall * (1 + (Math.sin(i) * 0.05));
-    projectedRainfallMM.push(Math.round(rainfallVariation));
-
-    // Habitat expansion (increased mosquito range due to warming)
-    const habitatExpansion = 1 + (i * 0.18);
-    projectedHabitatExpansion.push(Math.round(habitatExpansion * 100) / 100);
+  // Mosquito numbers: today's real catch per trap-night, scaled by the change
+  // in temperature suitability.
+  const live = state.selectedSite && liveSite(state.selectedSite.id);
+  let todayCatch = null;
+  if (live && live.abundance) {
+    const ys = Object.keys(live.abundance.annual).filter(y => live.abundance.annual[y].trapEvents > 0).sort().slice(-3);
+    if (ys.length) todayCatch = ys.reduce((s, y) => s + live.abundance.annual[y].mosquitoes / live.abundance.annual[y].trapEvents, 0) / ys.length;
   }
+  const s0 = suitabilityTotal(days, 0, THERMAL.mosquito);
+  const s30 = suitabilityTotal(days, 30 * WARMING_PER_YEAR, THERMAL.mosquito);
+  // Below ~30 suitable days' worth the ratio is unstable (tiny numbers), so no % is given.
+  const catchChange = s0 >= 30 ? (s30 - s0) / s0 : null;
+  const annualRain = Math.round(siteData.monthlyRainfall.reduce((a, b) => a + b, 0));
 
   state.charts.projection = new Chart(ctx, {
     type: 'line',
     data: {
-      labels: projectionYears,
+      labels: years.map((y, i) => [String(y), `+${(steps[i] * WARMING_PER_YEAR).toFixed(1)}°C`]),
       datasets: [
         {
-          label: 'Projected Mosquito Population',
-          data: projectedMosquitoPopulation,
+          label: 'Mosquito season: months warm enough for activity (daily mean 8–36°C)',
+          data: mosquitoMonths,
           borderColor: '#2e5339',
           backgroundColor: 'rgba(46, 83, 57, 0.1)',
           yAxisID: 'y',
-          tension: 0.4,
           fill: true,
           borderWidth: 3,
           pointRadius: 6,
           pointBackgroundColor: '#2e5339'
         },
         {
-          label: 'Projected Disease Transmission Events',
-          data: projectedDiseaseTransmission,
+          label: 'Virus-transmission season: months at 16–34°C',
+          data: transmissionMonths,
           borderColor: '#e24a4a',
           backgroundColor: 'rgba(226, 74, 74, 0.1)',
-          yAxisID: 'y1',
-          tension: 0.4,
+          yAxisID: 'y',
           fill: true,
           borderWidth: 3,
           pointRadius: 6,
           pointBackgroundColor: '#e24a4a'
         },
         {
-          label: 'Temperature Increase (°C)',
-          data: projectedTemperatureC,
-          borderColor: '#f59e0b',
+          label: 'Virus transmission potential (today = 100)',
+          data: transmissionIndex,
+          hidden: tr0 === 0,
+          borderColor: '#7a1f1f',
           yAxisID: 'y2',
-          tension: 0.4,
           borderWidth: 2,
           borderDash: [5, 5],
           pointRadius: 4,
-          pointBackgroundColor: '#f59e0b'
-        },
-        {
-          label: 'Annual Rainfall (mm)',
-          data: projectedRainfallMM,
-          borderColor: '#3b82f6',
-          yAxisID: 'y3',
-          tension: 0.4,
-          borderWidth: 2,
-          borderDash: [5, 5],
-          pointRadius: 4,
-          pointBackgroundColor: '#3b82f6'
+          pointBackgroundColor: '#7a1f1f'
         }
       ]
     },
@@ -2566,35 +2578,44 @@ function renderProjectionChart(siteData) {
       scales: {
         x: { ticks: { color: '#000000', font: { size: 16, weight: 'bold' } } },
         y: {
-          type: 'linear',
-          display: true,
-          position: 'left',
-          title: { display: true, text: 'Mosquito Population', font: { size: 16, weight: 'bold' } },
-          ticks: { color: '#2e5339', font: { size: 15, weight: 'bold' } }
-        },
-        y1: {
-          type: 'linear',
-          display: true,
-          position: 'center',
-          title: { display: true, text: 'Projected Cases', font: { size: 16, weight: 'bold' } },
-          ticks: { color: '#e24a4a', font: { size: 15, weight: 'bold' } }
+          type: 'linear', position: 'left', min: 0, max: 12,
+          title: { display: true, text: 'Months per year', font: { size: 15, weight: 'bold' } },
+          ticks: { color: '#000000', stepSize: 2, font: { size: 14, weight: 'bold' } }
         },
         y2: {
-          type: 'linear',
-          display: true,
-          position: 'right',
-          title: { display: true, text: 'Temperature (°C)', font: { size: 16, weight: 'bold' } },
-          ticks: { color: '#f59e0b', font: { size: 15, weight: 'bold' } }
-        },
-        y3: {
-          type: 'linear',
-          display: false,
-          title: { display: true, text: 'Rainfall (mm)' },
-          ticks: { color: '#3b82f6' }
+          type: 'linear', position: 'right', grid: { drawOnChartArea: false }, display: tr0 > 0,
+          suggestedMin: 50, suggestedMax: 150,
+          title: { display: true, text: 'Transmission potential (today = 100)', font: { size: 15, weight: 'bold' } },
+          ticks: { color: '#7a1f1f', font: { size: 14, weight: 'bold' } }
         }
       }
     }
   });
+
+  // Site-specific summary under the chart.
+  const note = document.getElementById('projectionNote');
+  const pct = x => `${x >= 0 ? '+' : ''}${Math.round(x * 100)}%`;
+  const parts = [];
+  const dT = 30 * WARMING_PER_YEAR;
+  const T = v => (state.isCelsius ? `${v.toFixed(1)}°C` : `${(v * 9 / 5 + 32).toFixed(1)}°F`);
+  parts.push(`<strong>By ${years[years.length - 1]}</strong> (+${dT.toFixed(1)}°C; yearly average ${T(temps[0])} → ${T(temps[temps.length - 1])}): the mosquito-active season goes from ${mosquitoMonths[0]} to ${mosquitoMonths[mosquitoMonths.length - 1]} months a year, and the virus-transmission season from ${transmissionMonths[0]} to ${transmissionMonths[transmissionMonths.length - 1]}.`);
+  if (catchChange !== null) {
+    parts.push(todayCatch !== null
+      ? `<strong>Mosquito numbers:</strong> about ${todayCatch.toFixed(1)} per trap-night today (NEON, last 3 years), projected ${pct(catchChange)} to about ${(todayCatch * (1 + catchChange)).toFixed(1)}${catchChange >= 0.005 ? ' as more of the year becomes favourable' : catchChange <= -0.005 ? ', because summer temperatures move past what mosquitoes do best in' : ''}.`
+      : `<strong>Mosquito activity</strong> is projected to change by ${pct(catchChange)}.`);
+  } else {
+    parts.push('<strong>Mosquito numbers:</strong> average temperatures here are so cold that a percentage change would be meaningless. Local species are adapted to short, cool summers.');
+  }
+  const ti = transmissionIndex[transmissionIndex.length - 1];
+  const hotMonths = monthly.filter(t => t + dT > THERMAL.transmission.tOpt).length;
+  if (tr0 === 0 && transmissionMonths[transmissionMonths.length - 1] === 0) {
+    parts.push('<strong>Virus transmission:</strong> temperatures here stay below the ~16°C these viruses need, even with this warming.');
+  } else if (tr0 > 0) {
+    parts.push(`<strong>Virus transmission potential:</strong> ${pct(ti / 100 - 1)} compared with today.` +
+      (ti < 100 ? ` This site is already warm: in ${hotMonths} month(s) temperatures would be above the ~24.5°C optimum, and transmission becomes less efficient when it is hotter than that.` : ''));
+  }
+  parts.push(`Rainfall is held at today's average of about ${annualRain.toLocaleString()} mm a year${siteData.liveWeather && siteData.liveWeather.rain ? ' (NEON)' : ''}, because climate models disagree on whether rainfall here will rise or fall.`);
+  note.innerHTML = parts.map(x => `<p style="margin:0 0 0.4rem 0">${x}</p>`).join('');
 }
 
 // ---------------------------------------------------------------------------
