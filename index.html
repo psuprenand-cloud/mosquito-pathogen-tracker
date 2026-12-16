@@ -2115,11 +2115,13 @@ function renderSiteClimateText(siteData) {
     const lo = h.reduce((a, x) => (x[0] < a[0] ? x : a)), hi = h.reduce((a, x) => (x[0] > a[0] ? x : a));
     lines.push(`<strong>Humidity:</strong> from ${Math.round(lo[0])}% in ${MONTHS_SHORT[lo[1]]} to ${Math.round(hi[0])}% in ${MONTHS_SHORT[hi[1]]}.`);
   }
-  const pr = live.abundance && peakRange(live.abundance.monthlyMeanPerTrapNight);
+  // Same peak as the summary panel: the selected species' catch, or all species.
+  const a = live.abundance;
+  const pr = a && peakRange((a.speciesMonthlyMeanPerTrapNight && a.speciesMonthlyMeanPerTrapNight[state.selectedSpecies]) || a.monthlyMeanPerTrapNight);
   if (pr && p.length >= 10) {
     let wetBefore = 0;
     for (let k = 1; k <= 2; k++) { const v = m.precip[(pr.start - k + 12) % 12]; if (v !== null) wetBefore += v; }
-    lines.push(`<strong>Before the mosquito peak:</strong> ${Math.round(wetBefore)} mm of rain falls on average in the two months before the catch rises (${MONTHS_SHORT[(pr.start + 10) % 12]}–${MONTHS_SHORT[(pr.start + 11) % 12]}). Standing water from that rain is where larvae develop.`);
+    lines.push(`<strong>Before the mosquito peak:</strong> ${Math.round(wetBefore)} mm of rain falls on average in the two months before ${state.selectedSpecies} numbers rise (${MONTHS_SHORT[(pr.start + 10) % 12]}–${MONTHS_SHORT[(pr.start + 11) % 12]}). Standing water from that rain is where larvae develop.`);
   }
   lines.push(`<span style="font-size:13px; color:#666">Source: NEON weather measurements at this site, monthly averages${w.normalsYears ? ` for ${w.normalsYears}` : ''}; data through ${formatMonth(w.lastMonth)}.</span>`);
   el.innerHTML = lines.map(x => `<p style="margin: 0 0 0.5rem 0;">${x}</p>`).join('');
