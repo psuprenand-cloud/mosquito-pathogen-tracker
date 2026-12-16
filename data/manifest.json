@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-16T19:19:34.260Z",
+  "generatedAt": "2026-12-16T21:23:03.759Z",
   "schedule": "Monthly (GitHub Action .github/workflows/refresh-data.yml)",
   "complete": true,
   "neon": {
@@ -7,8 +7,8 @@
     "sitesWithPathogenTests": 41,
     "latestAbundanceMonth": "2026-11",
     "latestPathogenMonth": "2022-11",
-    "siteMonthsDownloadedThisRun": 6033,
-    "apiRequestsThisRun": 33809,
+    "siteMonthsDownloadedThisRun": 400,
+    "apiRequestsThisRun": 2559,
     "pathogenTestsLinkedToSpeciesThisRun": 4516,
     "pathogenTestsWithoutSpeciesThisRun": 0,
     "sitesWithWeather": 47,
@@ -17,34 +17,90 @@
   "weatherProducts": {
     "DP4.00001.001": {
       "sitesListed": 20,
-      "tried": 2275,
-      "gotValue": 2235
+      "tried": 60,
+      "gotValue": 60
     },
     "DP1.00002.001": {
       "sitesListed": 80,
-      "tried": 3565,
-      "gotValue": 3437
+      "tried": 83,
+      "gotValue": 80
     },
     "DP1.00098.001": {
       "sitesListed": 80,
-      "tried": 3521,
-      "gotValue": 3187
+      "tried": 81,
+      "gotValue": 76
     },
     "DP1.00045.001": {
       "sitesListed": 44,
-      "tried": 4418,
-      "gotValue": 4307
+      "tried": 89,
+      "gotValue": 88
     },
     "DP1.00044.001": {
       "sitesListed": 24,
-      "tried": 1073,
-      "gotValue": 877
+      "tried": 8,
+      "gotValue": 1
     },
     "DP1.00006.001": {
       "sitesListed": 0,
       "tried": 0,
       "gotValue": 0
     }
+  },
+  "weatherMonthsSkippedAsSensorErrors": {
+    "BARR": [
+      "2026-09 rainfall 1598.65 mm"
+    ],
+    "BLAN": [
+      "2018-09 rainfall 433.33 mm"
+    ],
+    "BONA": [
+      "2026-11 rainfall 315.33 mm"
+    ],
+    "CPER": [
+      "2016-12 rainfall 205.83 mm",
+      "2021-03 rainfall 213.95 mm"
+    ],
+    "GRSM": [
+      "2023-08 rainfall 579 mm"
+    ],
+    "HEAL": [
+      "2019-08 rainfall 229.22 mm"
+    ],
+    "NIWO": [
+      "2017-11 rainfall 348.92 mm"
+    ],
+    "OAES": [
+      "2019-05 rainfall 480.72 mm",
+      "2020-06 rainfall 443.8 mm",
+      "2020-11 rainfall 543.42 mm",
+      "2021-01 rainfall 398.47 mm"
+    ],
+    "PUUM": [
+      "2023-02 rainfall 820.48 mm"
+    ],
+    "RMNP": [
+      "2015-04 rainfall 800.38 mm",
+      "2016-03 rainfall 238.66 mm",
+      "2019-02 rainfall 301.61 mm"
+    ],
+    "SOAP": [
+      "2018-03 rainfall 435.69 mm",
+      "2023-03 rainfall 613.06 mm",
+      "2025-02 rainfall 386 mm"
+    ],
+    "SRER": [
+      "2021-07 rainfall 235.45 mm"
+    ],
+    "STER": [
+      "2024-11 rainfall 244.53 mm"
+    ],
+    "TEAK": [
+      "2022-12 rainfall 296.52 mm",
+      "2023-03 rainfall 415.88 mm"
+    ],
+    "TREE": [
+      "2026-03 rainfall 382.49 mm"
+    ]
   },
   "cdcLatestYear": {
     "West Nile Virus": "2024",
@@ -359,16 +415,6 @@
       "laboratoryName",
       "dataQF"
     ],
-    "wss_daily_temp": [
-      "date",
-      "wssTempTripleMean",
-      "wssTempTripleMinimum",
-      "wssTempTripleMaximum",
-      "wssTempTripleVariance",
-      "wssTempTripleStdErMean",
-      "wssTempTripleNumPts",
-      "tempTripleQF"
-    ],
     "wss_daily_humid": [
       "date",
       "wssRHMean",
@@ -386,20 +432,30 @@
       "wssDewTempNumPts",
       "dewTempQF"
     ],
+    "wss_daily_precip": [
+      "date",
+      "wssPrecipTotal",
+      "precipQF"
+    ],
+    "wss_daily_temp": [
+      "date",
+      "wssTempTripleMean",
+      "wssTempTripleMinimum",
+      "wssTempTripleMaximum",
+      "wssTempTripleVariance",
+      "wssTempTripleStdErMean",
+      "wssTempTripleNumPts",
+      "tempTripleQF"
+    ],
     "WEIPRE_60min": [
       "startDateTime",
       "endDateTime",
       "precipBulk",
       "precipBulkExpUncert",
       "finalQF"
-    ],
-    "wss_daily_precip": [
-      "date",
-      "wssPrecipTotal",
-      "precipQF"
     ]
   },
-  "runSeconds": 4220,
+  "runSeconds": 326,
   "warningCount": 0,
   "warnings": []
 }
