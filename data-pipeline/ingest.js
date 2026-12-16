@@ -9,8 +9,13 @@
  *   1. Asks the NEON API which site-months exist for
  *        DP1.10043.001  Mosquitoes sampled from CO2 traps   (abundance + species IDs)
  *        DP1.10041.001  Mosquito-borne pathogen status       (pathogen test results)
- *        DP4.00001.001  Summary weather statistics (daily temperature, humidity)
- *        DP1.00006.001  Precipitation (used for monthly rainfall)
+ *        DP4.00001.001  Summary weather statistics (daily temperature, humidity,
+ *                       rainfall) - only at NEON's ~20 core sites
+ *        DP1.00002.001  Single aspirated air temperature   } used where the
+ *        DP1.00098.001  Relative humidity                   } summary product
+ *        DP1.00045.001  Precipitation - tipping bucket      } is missing
+ *        DP1.00044.001  Precipitation - weighing gauge      }
+ *        DP1.00006.001  Precipitation (retired in 2025, older months only)
  *   2. Downloads only the site-months it has not processed before (plus the
  *      most recent few, which NEON sometimes revises), summarises each one, and
  *      caches the summary in data/neon_cache/ so the next run is fast.
@@ -54,11 +59,16 @@ const CACHE_DIR = path.join(DATA_DIR, 'neon_cache');
 const ABUNDANCE = 'DP1.10043.001';
 const PATHOGEN = 'DP1.10041.001';
 const WEATHER_SUMMARY = 'DP4.00001.001';
-const PRECIP = 'DP1.00006.001';
+const AIR_TEMP = 'DP1.00002.001';
+const HUMIDITY = 'DP1.00098.001';
+// Rainfall products in order of preference. NEON split DP1.00006.001 into
+// DP1.00044/45/46.001 in 2025; throughfall (46) is under the canopy, so it's not used.
+const PRECIP_PRODUCTS = ['DP1.00045.001', 'DP1.00044.001', 'DP1.00006.001'];
+const WEATHER_PRODUCTS = [WEATHER_SUMMARY, AIR_TEMP, HUMIDITY, ...PRECIP_PRODUCTS];
 const WEATHER = 'weather'; // cache key for the combined monthly weather summary
 
 // Bump when a per-month summary format changes so old cache entries are rebuilt.
-const CACHE_VERSION = { [ABUNDANCE]: 2, [PATHOGEN]: 3, [WEATHER]: 1 };
+const CACHE_VERSION = { [ABUNDANCE]: 2, [PATHOGEN]: 3, [WEATHER]: 2 };
 
 const warnings = [];
 const tableColumns = {}; // table name -> column names seen (written to manifest for troubleshooting)
@@ -198,8 +208,15 @@ async function getMonthTables(productCode, site, month, tables, pkg = 'basic', {
   let wanted = tables || [...new Set(files.map(f => tableOf(f.name)).filter(Boolean))];
   if (!tables && tableFilter) wanted = wanted.filter(tableFilter);
   const out = {};
+  // Sensor files carry HOR.VER location codes; prefer horizontal 000 (the tower)
+  // and the highest vertical level (tower top, above the canopy).
+  const loc = name => {
+    const m = name.match(/\.(\d{3})\.(\d{3})\.(\d{3})\.[A-Za-z]/);
+    return m ? { hor: m[1], ver: parseInt(m[2], 10) } : { hor: '000', ver: 0 };
+  };
+  const rank = f => { const l = loc(f.name); return (l.hor === '000' ? 1000 : 0) + l.ver; };
   for (const table of wanted) {
-    const file = files.find(f => tableOf(f.name) === table);
+    const file = files.filter(f => tableOf(f.name) === table).sort((a, b) => rank(b) - rank(a))[0];
     if (!file) { out[table] = null; continue; }
     const text = await httpGet(file.url, { neon: false });
     out[table] = parseCsv(text);
@@ -416,12 +433,52 @@ function daysInMonth(month) {
 
 const round2 = x => (x === null || x === undefined ? null : Math.round(x * 100) / 100);
 
-async function summariseWeatherMonth(site, month, hasSummary, hasPrecip) {
-  const out = { v: CACHE_VERSION[WEATHER], tMean: null, tMin: null, tMax: null, rh: null, precip: null, tempDays: 0, precipDays: 0, precipSource: null };
+const weatherStats = {}; // product -> { tried, gotValue } for the manifest
+function stat(product, ok) {
+  const st = weatherStats[product] = weatherStats[product] || { tried: 0, gotValue: 0 };
+  st.tried++; if (ok) st.gotValue++;
+}
 
-  if (hasSummary) {
+// Mean of a sensor column over a month of 30-minute rows.
+function monthMean(rows, patterns, exclude) {
+  if (!rows || !rows.length) return { mean: null, days: 0 };
+  const cols = Object.keys(rows[0]);
+  const col = findCol(cols, patterns, exclude);
+  const dateCol = findCol(cols, [/startDateTime/i, /date/i]);
+  if (!col || !dateCol) return { mean: null, days: 0 };
+  return dailyMean(rows, col, dateCol);
+}
+
+// Monthly rainfall total from any precipitation table (30-min, hourly or daily sums).
+function monthPrecip(tables, month) {
+  for (const [name, rows] of Object.entries(tables)) {
+    if (!rows || !rows.length) continue;
+    const cols = Object.keys(rows[0]);
+    const col = findCol(cols, [/PrecipBulk$/i, /precip.*bulk/i, /bulk/i, /precip.*(total|sum)/i], NOT_A_VALUE);
+    const dateCol = findCol(cols, [/startDateTime/i, /^date$/i, /date/i]);
+    if (!col || !dateCol) continue;
+    let total = 0;
+    const days = new Set();
+    for (const r of rows) {
+      const v = num(r[col]);
+      if (v === null) continue;
+      total += v;
+      days.add(String(r[dateCol]).slice(0, 10));
+    }
+    const dim = daysInMonth(month);
+    if (days.size >= 0.8 * dim) return { precip: round2(total * dim / days.size), days: days.size, table: name };
+  }
+  return null;
+}
+
+// avail: { product: true } for the products that list this site-month.
+async function summariseWeatherMonth(site, month, avail) {
+  const out = { v: CACHE_VERSION[WEATHER], tMean: null, tMin: null, tMax: null, rh: null, precip: null, tempDays: 0, precipDays: 0, precipSource: null, tempSource: null };
+
+  // 1. Summary weather statistics (core sites): daily temperature, humidity, rainfall.
+  if (avail[WEATHER_SUMMARY]) {
     const tables = await getMonthTables(WEATHER_SUMMARY, site, month, null, 'basic',
-      { tableFilter: t => /temp|humid|rh|precip/i.test(t) });
+      { tableFilter: t => /daily/i.test(t) && /temp|humid|rh|precip/i.test(t) });
     for (const [name, rows] of Object.entries(tables)) {
       if (!rows || !rows.length) continue;
       const cols = Object.keys(rows[0]);
@@ -431,16 +488,16 @@ async function summariseWeatherMonth(site, month, hasSummary, hasPrecip) {
         const meanCol = findCol(cols, [/triple.*mean/i, /temp.*mean/i, /mean/i], /min|max|variance|stder|stdev|uncert|QF|QM|num/i);
         const minCol = findCol(cols, [/triple.*min/i, /temp.*min/i, /min/i], /mean|variance|stder|stdev|uncert|QF|QM|num/i);
         const maxCol = findCol(cols, [/triple.*max/i, /temp.*max/i, /max/i], /mean|variance|stder|stdev|uncert|QF|QM|num/i);
-        if (meanCol) { const r = dailyMean(rows, meanCol, dateCol); out.tMean = round2(r.mean); out.tempDays = r.days; }
+        if (meanCol) { const r = dailyMean(rows, meanCol, dateCol); out.tMean = round2(r.mean); out.tempDays = r.days; out.tempSource = WEATHER_SUMMARY; }
         if (minCol) out.tMin = round2(dailyMean(rows, minCol, dateCol).mean);
         if (maxCol) out.tMax = round2(dailyMean(rows, maxCol, dateCol).mean);
       } else if (/humid|rh/i.test(name) && out.rh === null) {
         const col = findCol(cols, [/RH.*mean/i, /humid.*mean/i, /mean/i], /min|max|variance|stder|stdev|uncert|QF|QM|num|dew|temp/i);
         if (col) out.rh = round2(dailyMean(rows, col, dateCol).mean);
-      } else if (/precip/i.test(name)) {
+      } else if (/precip/i.test(name) && out.precip === null) {
         const col = findCol(cols, [/precip.*(total|sum|bulk)/i, /total/i, /bulk/i], NOT_A_VALUE);
         if (col) {
-          const r = dailyMean(rows, col, dateCol); // one value per day -> daily totals
+          const r = dailyMean(rows, col, dateCol); // one value per day = daily totals
           if (r.days >= 0.8 * daysInMonth(month)) {
             out.precip = round2(r.mean * daysInMonth(month));
             out.precipDays = r.days;
@@ -449,34 +506,43 @@ async function summariseWeatherMonth(site, month, hasSummary, hasPrecip) {
         }
       }
     }
+    stat(WEATHER_SUMMARY, out.tMean !== null || out.rh !== null);
   }
 
-  // NEON took rainfall out of the summary product in 2025; fall back to the
-  // precipitation product (30-minute totals, summed over the month).
-  if (out.precip === null && hasPrecip) {
-    const tables = await getMonthTables(PRECIP, site, month, ['SECPRE_30min', 'PRIPRE_30min', 'THRPRE_30min'], 'basic', { firstOnly: true });
-    const rows = Object.values(tables).find(r => r && r.length);
-    if (rows) {
-      const cols = Object.keys(rows[0]);
-      const col = findCol(cols, [/PrecipBulk$/i, /precip/i], NOT_A_VALUE);
-      const dateCol = findCol(cols, [/startDateTime/i, /date/i]);
-      if (col && dateCol) {
-        let total = 0;
-        const days = new Set();
-        for (const r of rows) {
-          const v = num(r[col]);
-          if (v === null) continue;
-          total += v;
-          days.add(String(r[dateCol]).slice(0, 10));
-        }
-        if (days.size >= 0.8 * daysInMonth(month)) {
-          // Scale up slightly for any missing days so partial months aren't under-counted.
-          out.precip = round2(total * daysInMonth(month) / days.size);
-          out.precipDays = days.size;
-          out.precipSource = PRECIP;
-        }
-      }
+  // 2. Air temperature at the top of the tower (all terrestrial sites).
+  if (out.tMean === null && avail[AIR_TEMP]) {
+    const t = await getMonthTables(AIR_TEMP, site, month, ['SAAT_30min'], 'basic', { firstOnly: true });
+    const rows = t.SAAT_30min;
+    const ex = /variance|stder|stdev|uncert|QF|QM|num/i;
+    const m = monthMean(rows, [/tempSingleMean/i, /temp.*mean/i], /min|max|variance|stder|stdev|uncert|QF|QM|num/i);
+    if (m.mean !== null && m.days >= 15) {
+      out.tMean = round2(m.mean); out.tempDays = m.days; out.tempSource = AIR_TEMP;
+      out.tMin = round2(monthMean(rows, [/tempSingleMinimum/i, /temp.*min/i], ex).mean);
+      out.tMax = round2(monthMean(rows, [/tempSingleMaximum/i, /temp.*max/i], ex).mean);
     }
+    stat(AIR_TEMP, out.tMean !== null);
+  }
+
+  // 3. Relative humidity at the top of the tower.
+  if (out.rh === null && avail[HUMIDITY]) {
+    const t = await getMonthTables(HUMIDITY, site, month, ['RH_30min'], 'basic', { firstOnly: true });
+    const m = monthMean(t.RH_30min, [/^RHMean$/i, /RH.*mean/i], /min|max|variance|stder|stdev|uncert|QF|QM|num|dew|temp/i);
+    if (m.mean !== null && m.days >= 15) out.rh = round2(m.mean);
+    stat(HUMIDITY, out.rh !== null);
+  }
+
+  // 4. Rainfall: tipping bucket, then weighing gauge, then the retired combined product.
+  for (const product of PRECIP_PRODUCTS) {
+    if (out.precip !== null) break;
+    if (!avail[product]) continue;
+    const tables = await getMonthTables(product, site, month, null, 'basic', {
+      firstOnly: true,
+      // 30-minute, hourly or daily totals; never the large 1-minute files.
+      tableFilter: t => /(30min|60min|hour|1hr|daily|day)/i.test(t) && !/1min/i.test(t)
+    });
+    const r = monthPrecip(tables, month);
+    if (r) { out.precip = r.precip; out.precipDays = r.days; out.precipSource = product; }
+    stat(product, !!r);
   }
   return out;
 }
@@ -500,9 +566,14 @@ function writeCache(product, site, cache) {
   fs.writeFileSync(p, JSON.stringify(sorted));
 }
 
-function monthsToFetch(available, cache, version) {
+function monthsToFetch(available, cache, version, isComplete = null) {
   const revisit = new Set(REVISIT_MONTHS > 0 ? available.slice(-REVISIT_MONTHS) : []);
-  return available.filter(m => !cache[m] || cache[m].v !== version || revisit.has(m));
+  return available.filter(m => {
+    const e = cache[m];
+    if (revisit.has(m) || !e) return true;
+    if (e.v === version) return false;
+    return !(isComplete && isComplete(e)); // older entry: keep it only if nothing is missing
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -702,10 +773,11 @@ async function main() {
   } catch (e) {
     warn(`Could not list pathogen product ${PATHOGEN}: ${e.message}`);
   }
-  let summarySites = {};
-  let precipSites = {};
-  try { summarySites = await getProductSites(WEATHER_SUMMARY); } catch (e) { warn(`Could not list weather product ${WEATHER_SUMMARY}: ${e.message}`); }
-  try { precipSites = await getProductSites(PRECIP); } catch (e) { warn(`Could not list precipitation product ${PRECIP}: ${e.message}`); }
+  const weatherSites = {}; // product -> { site: [months] }
+  for (const product of WEATHER_PRODUCTS) {
+    try { weatherSites[product] = await getProductSites(product); }
+    catch (e) { weatherSites[product] = {}; console.log(`Weather product ${product} not available: ${e.message}`); }
+  }
   // Weather only matters for sites that also have mosquito data.
   const allSites = [...new Set([...Object.keys(abundanceSites), ...Object.keys(pathogenSites)])].sort();
   console.log(`${allSites.length} sites with mosquito data since ${START_YEAR}`);
@@ -748,15 +820,16 @@ async function main() {
 
     // Weather
     const wCache = readCache(WEATHER, site);
-    const sumMonths = new Set(summarySites[site] || []);
-    const preMonths = new Set(precipSites[site] || []);
-    const wAvailable = [...new Set([...sumMonths, ...preMonths])].sort();
-    const wTodo = monthsToFetch(wAvailable, wCache, CACHE_VERSION[WEATHER]);
+    const monthSets = Object.fromEntries(WEATHER_PRODUCTS.map(p => [p, new Set(weatherSites[p][site] || [])]));
+    const wAvailable = [...new Set(WEATHER_PRODUCTS.flatMap(p => [...monthSets[p]]))].sort();
+    const complete = e => e.tMean !== null && e.rh !== null && e.precip !== null;
+    const wTodo = monthsToFetch(wAvailable, wCache, CACHE_VERSION[WEATHER], complete);
     if (wTodo.length) console.log(`${site}: ${wTodo.length} weather month(s) to fetch`);
     for (const month of wTodo) {
       if (budget <= 0) { incomplete = true; break; }
       try {
-        wCache[month] = await summariseWeatherMonth(site, month, sumMonths.has(month), preMonths.has(month));
+        const avail = Object.fromEntries(WEATHER_PRODUCTS.map(p => [p, monthSets[p].has(month)]));
+        wCache[month] = await summariseWeatherMonth(site, month, avail);
         budget--; fetched++;
       } catch (e) {
         warn(`${site} ${month} weather: ${e.message}`);
@@ -794,7 +867,7 @@ async function main() {
   const generatedAt = new Date().toISOString();
   const snapshot = {
     generatedAt,
-    source: `NEON ${ABUNDANCE} (mosquitoes sampled from CO2 traps), ${PATHOGEN} (mosquito pathogen status), ${WEATHER_SUMMARY} (summary weather statistics) and ${PRECIP} (precipitation), data.neonscience.org`,
+    source: `NEON ${ABUNDANCE} (mosquitoes sampled from CO2 traps), ${PATHOGEN} (mosquito pathogen status) and NEON weather products ${WEATHER_PRODUCTS.join(', ')}, data.neonscience.org`,
     notes: {
       tested: 'Number of mosquitoes in the pools tested for that pathogen.',
       positive: 'Number of pools that tested positive (a pool holds up to ~50 mosquitoes of one species).',
@@ -821,6 +894,10 @@ async function main() {
       sitesWithWeather: Object.values(snapshotSites).filter(s => s.weather).length,
       latestWeatherMonth: latest('weather')
     },
+    weatherProducts: Object.fromEntries(WEATHER_PRODUCTS.map(p => [p, {
+      sitesListed: Object.keys(weatherSites[p] || {}).length,
+      ...(weatherStats[p] || { tried: 0, gotValue: 0 })
+    }])),
     cdcLatestYear: cdcLatest,
     tableColumns,
     runSeconds: Math.round((Date.now() - started) / 1000),
