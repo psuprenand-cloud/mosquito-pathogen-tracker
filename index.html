@@ -377,7 +377,7 @@ th {
        <span class="stat-label">Geographic Hotspot:</span> <span class="stat-value" id="hotspot">Mid-Atlantic</span>
       </div>
       <div class="summary-stat">
-       <span class="stat-label">Climate Correlation:</span> <span class="stat-value" id="climateCorr">Temp &gt;20°C</span>
+       <span class="stat-label">Peak-Season Climate:</span> <span class="stat-value" id="climateCorr">Temp &gt;20°C</span>
       </div>
      </div>
      <div id="relatedSpeciesAlert" style="margin-top: 1rem; padding: 1rem; background: #fff3cd; border-left: 4px solid #ffc107; border-radius: 4px; display: none;">
@@ -386,10 +386,12 @@ th {
     </div>
     <div class="chart-container">
      <h3>Monthly Trends (Mosquitoes, Rainfall, Temperature)</h3>
+     <p id="monthlyNote" style="font-size: 14px; color: #555; margin-bottom: 0.75rem;"></p>
      <canvas id="chartMonthly"></canvas><label style="margin-top: 1rem; display: block;"> <input type="checkbox" id="tempToggle" checked> Show Temperature (toggle °C/°F) </label>
     </div>
     <div class="chart-container">
      <h3>Annual Trends (Last 10 Years)</h3>
+     <p id="annualNote" style="font-size: 14px; color: #555; margin-bottom: 0.75rem;"></p>
      <canvas id="chartAnnual"></canvas>
     </div>
     <div class="chart-container">
@@ -400,21 +402,25 @@ th {
      <div id="mapLegendBox" style="background: white; border: 1px solid #ccc; border-radius: 6px; padding: 1rem; margin-top: 1rem; box-shadow: 0 2px 4px rgba(0,0,0,0.1);"></div>
     </div>
     <div class="chart-container">
-     <h3>Site Hydrology</h3>
-     <p id="hydrology"></p>
+     <h3>Rainfall, Temperature &amp; Humidity at This Site</h3>
+     <div id="hydrology" style="line-height: 1.6;"></div>
     </div>
     <div class="chart-container">
-     <h3>Seasonal Climate Profile (5-Year Average)</h3>
-     <canvas id="chartTemp"></canvas>
+     <h3>Mosquito Season Calendar</h3>
+     <p id="calendarSubtitle" style="font-size: 14px; color: #555; margin-bottom: 0.75rem;"></p>
+     <div id="seasonCalendar" style="overflow-x: auto;"></div>
+     <div id="calendarLegend" style="display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; font-size: 13px; margin-top: 0.75rem;"></div>
+     <p id="calendarInsight" style="font-size: 15px; margin-top: 0.75rem; line-height: 1.5;"></p>
     </div>
     <div class="chart-container">
      <h3>NEON vs CDC: Human Cases vs Mosquito Infections</h3>
-     <p style="font-size: 14px; color: #666; margin-bottom: 1rem;">Comparing vector surveillance (NEON) with human disease surveillance (CDC). Correlation indicates outbreak risk.</p>
+     <p style="font-size: 14px; color: #666; margin-bottom: 1rem;">Mosquito surveillance (NEON positive pools, all sites) next to human cases reported to CDC each year.</p>
      <canvas id="chartCDC"></canvas>
+     <p id="cdcNote" style="font-size: 13px; color: #555; margin-top: 0.75rem; line-height: 1.5;"></p>
     </div>
     <div class="chart-container">
-     <h3>Climate Projections &amp; Disease Risk (2025-2054)</h3>
-     <p style="font-size: 14px; color: #666; margin-bottom: 1rem;">30-year forecast showing how warming climate may expand mosquito habitat and disease transmission. Based on climate models.</p>
+     <h3>Climate Projections &amp; Disease Risk (30-Year Outlook)</h3>
+     <p style="font-size: 14px; color: #666; margin-bottom: 1rem;">Illustrative 30-year projection. It starts from this site's real NEON measurements and extends their recent trend, with an assumed warming of about 0.3 °C every 5 years. It is a scenario, not a forecast from a climate model.</p>
      <canvas id="chartProjection"></canvas>
      <p style="font-size: 12px; color: #999; margin-top: 1rem; font-style: italic;">Note: Projections assume mid-range warming scenarios. Actual outcomes depend on climate policy, public health interventions, and ecological factors.</p>
     </div>
@@ -630,38 +636,7 @@ const sampleData = {
     tempC: [1, 15, 26, 14]
   },
   hydrology: "Moderate precipitation with seasonal flooding. Water table at 1.5m depth. Soil moisture varies 35-70% throughout year. Wetland areas support larval development March-September.",
-  cdcData: {
-    'West Nile Virus': {
-      humanCases: [486, 712, 1395, 371, 2539, 2205, 686, 1021, 2374, 2883, 3122],
-      humanDeaths: [20, 23, 38, 18, 112, 95, 24, 28, 101, 152, 185],
-      years: [2014, 2015, 2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024]
-    },
-   'Jamestown Canyon Virus': {
-  humanCases: [11, 15, 22, 41, 35, 28, 32, 45, 52, 48, 55],
-  humanDeaths: [0, 0, 1, 0, 0, 1, 0, 0, 0, 1, 0],
-  years: [2014, 2015, 2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024]
-    },
-    'Eastern Equine Encephalitis': {
-      humanCases: [12, 8, 6, 10, 29, 15, 8, 12, 34, 28, 31],
-      humanDeaths: [3, 2, 1, 2, 9, 4, 2, 3, 10, 8, 9],
-      years: [2014, 2015, 2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024]
-    },
-    'Dengue': {
-      humanCases: [1270, 1604, 5168, 4881, 1305, 628, 1424, 2594, 1616, 1890, 2156],
-      humanDeaths: [1, 1, 2, 0, 0, 0, 1, 1, 0, 0, 1],
-      years: [2014, 2015, 2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024]
-    },
-    'Zika': {
-      humanCases: [0, 0, 27686, 6411, 63, 48, 139, 274, 185, 215, 248],
-      humanDeaths: [0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0],
-      years: [2014, 2015, 2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024]
-    },
-   'St. Louis Encephalitis': {
-  humanCases: [8, 12, 10, 15, 22, 18, 14, 25, 31, 29, 34],
-  humanDeaths: [1, 0, 1, 1, 2, 1, 1, 2, 3, 2, 3],
-  years: [2014, 2015, 2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024]
-  }
-  },
+  cdcData: {}, // filled from CDC_HISTORY below (real CDC counts)
   projectionData: {
     years: [2024, 2029, 2034, 2039, 2044, 2049, 2054],
     mosquitoPopulation: [7350, 8200, 9400, 10800, 12100, 13500, 14900],
@@ -671,6 +646,249 @@ const sampleData = {
     habitatExpansion: [1.0, 1.18, 1.38, 1.62, 1.88, 2.16, 2.46]
   }
 };
+
+// Real CDC human case counts (US states + DC), from the CDC sources named in
+// each entry. The monthly refresh writes the same table to
+// data/cdc_arbovirus_snapshot.json; when that file is present it is used instead.
+const CDC_HISTORY = {
+ "West Nile Virus": {
+  "humanCasesByYear": {
+   "2014": 2205,
+   "2015": 2175,
+   "2016": 2150,
+   "2017": 2097,
+   "2018": 2647,
+   "2019": 971,
+   "2020": 731,
+   "2021": 2911,
+   "2022": 1132,
+   "2023": 2628,
+   "2024": 1808
+  },
+  "humanDeathsByYear": {
+   "2014": 97,
+   "2015": 146,
+   "2016": 106,
+   "2017": 146,
+   "2018": 167,
+   "2019": 60,
+   "2020": 66,
+   "2021": 227,
+   "2022": 93,
+   "2023": 194,
+   "2024": 173
+  },
+  "source": "CDC MMWR annual reports, 'West Nile Virus and Other Nationally Notifiable Arboviral Diseases \u2014 United States' (2014\u20132024), Table 1",
+  "sourceUrl": "https://www.cdc.gov/mmwr/volumes/75/wr/mm7529a1.htm"
+ },
+ "Eastern Equine Encephalitis": {
+  "humanCasesByYear": {
+   "2014": 8,
+   "2015": 6,
+   "2016": 7,
+   "2017": 5,
+   "2018": 6,
+   "2019": 38,
+   "2020": 13,
+   "2021": 5,
+   "2022": 1,
+   "2023": 7,
+   "2024": 19
+  },
+  "humanDeathsByYear": {
+   "2014": 2,
+   "2015": 4,
+   "2016": 3,
+   "2017": 2,
+   "2018": 1,
+   "2019": 19,
+   "2020": 4,
+   "2021": 2,
+   "2022": null,
+   "2023": 1,
+   "2024": 5
+  },
+  "source": "CDC MMWR annual arboviral disease reports (2014\u20132024), Table 1",
+  "sourceUrl": "https://www.cdc.gov/mmwr/volumes/75/wr/mm7529a1.htm"
+ },
+ "St. Louis Encephalitis": {
+  "humanCasesByYear": {
+   "2014": 10,
+   "2015": 23,
+   "2016": 8,
+   "2017": 11,
+   "2018": 8,
+   "2019": 17,
+   "2020": 16,
+   "2021": 17,
+   "2022": 33,
+   "2023": 21,
+   "2024": 2
+  },
+  "humanDeathsByYear": {
+   "2014": 0,
+   "2015": 2,
+   "2016": 2,
+   "2017": 0,
+   "2018": 1,
+   "2019": 0,
+   "2020": 3,
+   "2021": 0,
+   "2022": 3,
+   "2023": 2,
+   "2024": 0
+  },
+  "source": "CDC MMWR annual arboviral disease reports (2014\u20132024), Table 1",
+  "sourceUrl": "https://www.cdc.gov/mmwr/volumes/75/wr/mm7529a1.htm"
+ },
+ "La Crosse Encephalitis": {
+  "humanCasesByYear": {
+   "2014": 80,
+   "2015": 55,
+   "2016": 35,
+   "2017": 63,
+   "2018": 86,
+   "2019": 55,
+   "2020": 88,
+   "2021": 40,
+   "2022": 22,
+   "2023": 35,
+   "2024": 37
+  },
+  "humanDeathsByYear": {
+   "2014": 3,
+   "2015": 0,
+   "2016": 0,
+   "2017": 0,
+   "2018": 0,
+   "2019": 0,
+   "2020": 0,
+   "2021": 0,
+   "2022": 0,
+   "2023": 0,
+   "2024": 0
+  },
+  "source": "CDC MMWR annual arboviral disease reports (2014\u20132024), Table 1",
+  "sourceUrl": "https://www.cdc.gov/mmwr/volumes/75/wr/mm7529a1.htm"
+ },
+ "Jamestown Canyon Virus": {
+  "humanCasesByYear": {
+   "2014": 11,
+   "2015": 11,
+   "2016": 15,
+   "2017": 75,
+   "2018": 41,
+   "2019": 45,
+   "2020": 13,
+   "2021": 32,
+   "2022": 12,
+   "2023": 27,
+   "2024": 27
+  },
+  "humanDeathsByYear": {
+   "2014": 0,
+   "2015": 0,
+   "2016": 0,
+   "2017": 2,
+   "2018": 1,
+   "2019": 2,
+   "2020": 0,
+   "2021": 2,
+   "2022": 0,
+   "2023": 3,
+   "2024": 2
+  },
+  "source": "CDC MMWR annual arboviral disease reports (2014\u20132024), Table 1",
+  "sourceUrl": "https://www.cdc.gov/mmwr/volumes/75/wr/mm7529a1.htm"
+ },
+ "Zika": {
+  "humanCasesByYear": {
+   "2015": 62,
+   "2016": 5168,
+   "2017": 452,
+   "2018": 74,
+   "2019": 28,
+   "2020": 4,
+   "2021": 2,
+   "2022": 5,
+   "2023": 7,
+   "2024": 22,
+   "2025": 10
+  },
+  "humanDeathsByYear": {},
+  "territoryCasesByYear": {
+   "2015": 10,
+   "2016": 36512,
+   "2017": 666,
+   "2018": 148,
+   "2019": 74,
+   "2020": 57,
+   "2021": 32,
+   "2022": 17,
+   "2023": 30,
+   "2024": 10,
+   "2025": 0
+  },
+  "source": "CDC, Zika Cases in the United States (US states: locally acquired + travel-associated; finalized Sept 2026)",
+  "sourceUrl": "https://www.cdc.gov/zika/zika-cases-us/index.html"
+ },
+ "Chikungunya": {
+  "humanCasesByYear": {
+   "2014": 2811,
+   "2015": 896,
+   "2016": 248,
+   "2017": 156,
+   "2018": 116,
+   "2019": 192,
+   "2020": 33,
+   "2021": 36,
+   "2022": 81,
+   "2023": 152,
+   "2024": 241,
+   "2025": 689
+  },
+  "humanDeathsByYear": {},
+  "territoryCasesByYear": {
+   "2014": 4710,
+   "2015": 237,
+   "2016": 181,
+   "2017": 39,
+   "2018": 8,
+   "2019": 2,
+   "2020": 0,
+   "2021": 0,
+   "2022": 0,
+   "2023": 0,
+   "2024": 0,
+   "2025": 1
+  },
+  "source": "CDC, Chikungunya in the United States (US states: locally acquired + travel-associated; finalized Sept 2026)",
+  "sourceUrl": "https://www.cdc.gov/chikungunya/data-maps/chikungunya-us.html"
+ },
+ "Dengue": {
+  "humanCasesByYear": {
+   "2024": 3798
+  },
+  "humanDeathsByYear": {
+   "2024": 6
+  },
+  "source": "CDC MMWR, 'Increase in Travel-Associated and Locally Acquired Dengue Cases \u2014 United States, 2024'. CDC publishes earlier yearly counts only in an interactive dashboard (2010\u20132023 averaged 828 cases a year).",
+  "sourceUrl": "https://www.cdc.gov/mmwr/volumes/75/wr/mm7518a1.htm"
+ }
+};
+
+function cdcFromHistory(entry) {
+  const years = Object.keys(entry.humanCasesByYear || {}).map(Number).sort((a, b) => a - b);
+  const deaths = entry.humanDeathsByYear || {};
+  return {
+    years,
+    humanCases: years.map(y => entry.humanCasesByYear[String(y)]),
+    humanDeaths: years.map(y => (deaths[String(y)] === undefined ? null : deaths[String(y)])),
+    source: entry.source,
+    sourceUrl: entry.sourceUrl
+  };
+}
+for (const [disease, entry] of Object.entries(CDC_HISTORY)) sampleData.cdcData[disease] = cdcFromHistory(entry);
 
 // The bundled (illustrative) disease/species numbers. When the monthly NEON
 // snapshot has real test results for the selected site, selectSite() layers
@@ -687,6 +905,26 @@ function formatMonth(ym) {
   if (!ym) return '';
   const [y, m] = ym.split('-').map(Number);
   return new Date(y, m - 1, 1).toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
+}
+
+// Replace modelled temperature, rainfall and humidity with NEON weather normals.
+function applyLiveWeather(site, profile) {
+  const live = liveSite(site.id);
+  const w = live && live.weather && live.weather.monthly;
+  if (!w) return profile;
+  const use = (real, modelled, digits) => real.map((v, i) => (v === null || v === undefined ? modelled[i] : Math.round(v * digits) / digits));
+  const hasT = w.tMean.some(v => v !== null);
+  const hasP = w.precip.some(v => v !== null);
+  const hasH = w.rh.some(v => v !== null);
+  if (hasT) profile.monthlyTemp = use(w.tMean, profile.monthlyTemp, 10);
+  if (hasP) profile.monthlyRainfall = use(w.precip, profile.monthlyRainfall, 1);
+  if (hasH) profile.monthlyHumidity = use(w.rh, profile.monthlyHumidity, 1);
+  const season = m => [(m[0] + m[1] + m[11]) / 3, (m[2] + m[3] + m[4]) / 3, (m[5] + m[6] + m[7]) / 3, (m[8] + m[9] + m[10]) / 3];
+  profile.seasonalTemp = season(profile.monthlyTemp);
+  profile.seasonalRainfall = season(profile.monthlyRainfall);
+  profile.seasonalHumidity = season(profile.monthlyHumidity);
+  profile.liveWeather = { temp: hasT, rain: hasP, humidity: hasH, years: live.weather.normalsYears };
+  return profile;
 }
 
 // Replace modelled mosquito counts with real NEON trap counts when available.
@@ -1015,6 +1253,7 @@ function generateSiteClimateData(site) {
   };
 
   applyLiveAbundance(site, profile_data);
+  applyLiveWeather(site, profile_data);
   sampleData.siteClimateProfiles[key] = profile_data;
   return profile_data;
 }
@@ -1351,6 +1590,7 @@ function switchMapOverlay(mode) {
 
 function selectSite(site) {
   state.selectedSite = site;
+  loadSiteDetail(site.id); // start loading the month-by-month file for the season calendar
 
   // Use this site's real NEON pathogen tests when the monthly snapshot has them.
   const live = liveSite(site.id);
@@ -1518,7 +1758,117 @@ function selectSpecies(speciesName) {
   }, 100);
 }
 
+// Month index range around the peak where catch is at least half the peak.
+function peakRange(monthly) {
+  const max = Math.max(...monthly);
+  if (!(max > 0)) return null;
+  const p = monthly.indexOf(max);
+  let a = p, b = p;
+  while (a > 0 && monthly[a - 1] >= max / 2) a--;
+  while (b < 11 && monthly[b + 1] >= max / 2) b++;
+  return { start: a, end: b, peak: p };
+}
+const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+// NEON mosquito sites that are not on the dashboard map.
+const UNMAPPED_SITE_NAMES = { BARR: 'Utqiaġvik (AK)', DEJU: 'Delta Junction (AK)', NOGP: 'Northern Great Plains (ND)', STER: 'North Sterling (CO)' };
+function siteLabel(code) {
+  const s = sampleData.sites.find(x => x.id === code);
+  return s ? `${s.name} (${s.state})` : (UNMAPPED_SITE_NAMES[code] || code);
+}
+
+function populateLiveSummary(live, speciesData) {
+  const disease = state.selectedDisease;
+  const spName = state.selectedSpecies;
+  const a = live.abundance;
+  const set = (id, text, color) => { const el = document.getElementById(id); el.textContent = text; if (color) el.style.color = color; };
+
+  const riskColor = rateColor(speciesData.positive, speciesData.tested);
+  set('riskLevel', riskColor === '#dc3545' ? 'High' : riskColor === '#ffc107' ? 'Medium' : 'Low', riskColor);
+
+  // Trend: catch per trap-night, last 3 sampled years vs the 3 before.
+  let trendText = 'Not enough years', trendColor = '#666';
+  if (a) {
+    const byYear = (a.speciesAnnual && a.speciesAnnual[spName]) || null;
+    const years = Object.keys(a.annual).filter(y => a.annual[y].trapEvents > 0).sort();
+    const rate = y => (byYear ? (byYear[y] || 0) : a.annual[y].mosquitoes) / a.annual[y].trapEvents;
+    if (years.length >= 6) {
+      const recent = years.slice(-3).map(rate), before = years.slice(-6, -3).map(rate);
+      const avg = v => v.reduce((x, y) => x + y, 0) / v.length;
+      const change = avg(before) > 0 ? (avg(recent) - avg(before)) / avg(before) : 0;
+      const pct = Math.round(change * 100);
+      if (pct >= 10) { trendText = `↑ Rising (+${pct}%)`; trendColor = '#dc3545'; }
+      else if (pct <= -10) { trendText = `↓ Declining (${pct}%)`; trendColor = '#28a745'; }
+      else { trendText = `→ Stable (${pct >= 0 ? '+' : ''}${pct}%)`; trendColor = '#555'; }
+    }
+  }
+  set('trendArrow', trendText, trendColor);
+
+  // Peak season from the real monthly catch of this species (or all species).
+  const monthly = a && ((a.speciesMonthlyMeanPerTrapNight && a.speciesMonthlyMeanPerTrapNight[spName]) || a.monthlyMeanPerTrapNight);
+  const pr = monthly ? peakRange(monthly) : null;
+  set('peakSeason', pr ? (pr.start === pr.end ? MONTHS_SHORT[pr.start] : `${MONTHS_SHORT[pr.start]} - ${MONTHS_SHORT[pr.end]}`) : 'No catch data');
+
+  // Sites with at least one positive pool for this disease, out of sites tested for it.
+  let tested = 0, positive = 0, best = null;
+  const snapSites = (state.liveNeonSnapshot && state.liveNeonSnapshot.sites) || {};
+  const totals = [];
+  for (const [code, sd] of Object.entries(snapSites)) {
+    const d = sd.pathogen && sd.pathogen.diseases[disease];
+    if (!d) continue;
+    tested++;
+    const t = d.species.reduce((x, y) => x + y.tested, 0);
+    const p = d.species.reduce((x, y) => x + y.positive, 0);
+    if (p > 0) positive++;
+    totals.push({ code, t, p });
+  }
+  set('affectedSites', `${positive} of ${tested}`);
+  document.getElementById('affectedSites').title = `NEON sites with at least one positive pool for ${disease}, out of sites tested for it`;
+  const maxT = Math.max(0, ...totals.map(x => x.t));
+  for (const x of totals) {
+    if (x.p === 0 || x.t < Math.max(100, maxT * 0.02)) continue;
+    const r = x.p / x.t;
+    if (!best || r > best.r) best = { ...x, r };
+  }
+  set('hotspot', best ? `${siteLabel(best.code)}: ${(best.r * 1000).toFixed(2)} per 1,000` : 'No positive pools');
+
+  set('avgInfectionRate', formatRate(speciesData.positive, speciesData.tested));
+  set('totalTested', speciesData.tested.toLocaleString());
+
+  // Weather during the peak months, from NEON weather normals.
+  const w = live.weather && live.weather.monthly;
+  if (w && pr) {
+    const months = [];
+    for (let i = pr.start; i <= pr.end; i++) months.push(i);
+    const avgOf = arr => { const v = months.map(i => arr[i]).filter(x => x !== null && x !== undefined); return v.length ? v.reduce((x, y) => x + y, 0) / v.length : null; };
+    const t = avgOf(w.tMean), pr2 = avgOf(w.precip), h = avgOf(w.rh);
+    const parts = [];
+    if (t !== null) parts.push(state.isCelsius ? `${t.toFixed(1)}°C` : `${(t * 9 / 5 + 32).toFixed(1)}°F`);
+    if (pr2 !== null) parts.push(`${Math.round(pr2)} mm rain/month`);
+    if (h !== null) parts.push(`${Math.round(h)}% humidity`);
+    set('climateCorr', parts.length ? parts.join(', ') : 'No weather data');
+  } else {
+    set('climateCorr', 'No NEON weather data');
+  }
+
+  // Other species at this site that tested positive for this disease.
+  const d = live.pathogen.diseases[disease];
+  const others = d ? d.species.filter(s => s.name !== spName && s.positive > 0).map(s => s.name) : [];
+  const alertDiv = document.getElementById('relatedSpeciesAlert');
+  if (others.length) {
+    document.getElementById('relatedSpeciesText').textContent = `${others.join(', ')} also had positive pools for ${disease} at this site.`;
+    alertDiv.style.display = 'block';
+  } else {
+    alertDiv.style.display = 'none';
+  }
+}
+
 function populateSummaryPanel() {
+  const liveForSite = state.selectedSite && liveSite(state.selectedSite.id);
+  if (liveForSite && liveForSite.pathogen) {
+    const sp = sampleData.diseases[state.selectedDisease].species.find(s => s.name === state.selectedSpecies);
+    if (sp) { populateLiveSummary(liveForSite, sp); return; }
+  }
   const disease = state.selectedDisease;
   const species = sampleData.diseases[disease].species.find(s => s.name === state.selectedSpecies);
   
@@ -1616,21 +1966,180 @@ function renderCharts() {
   renderMonthlyChart(siteData);
   // Annual trends
   renderAnnualChart(siteData);
-  // Temperature summary
-  renderTemperatureChart(siteData);
+  // Season calendar (real NEON catch, month by month)
+  renderSeasonCalendar();
   // CDC comparison
   renderCDCChart();
   // Climate projections
   renderProjectionChart(siteData);
-  // Hydrology
-  document.getElementById('hydrology').textContent = sampleData.hydrology;
+  // Rainfall, temperature and humidity text
+  renderSiteClimateText(siteData);
+  renderChartNotes(siteData);
 
   // Temp toggle
   document.getElementById('tempToggle').onchange = () => {
     state.isCelsius = !state.isCelsius;
     renderMonthlyChart(siteData);
-    renderTemperatureChart(siteData);
   };
+}
+
+// ---------------------------------------------------------------------------
+// Per-site month-by-month data (data/neon_sites/<SITE>.json), loaded on demand.
+// ---------------------------------------------------------------------------
+state.siteDetail = {};
+async function loadSiteDetail(code) {
+  if (state.siteDetail[code] !== undefined) return state.siteDetail[code];
+  state.siteDetail[code] = await fetchJson(`./data/neon_sites/${code}.json`);
+  return state.siteDetail[code];
+}
+
+const CAL_COLORS = ['#f1f5ef', '#d3ead0', '#a6d49f', '#6cba6a', '#2f8f46', '#145a32'];
+
+async function renderSeasonCalendar() {
+  const box = document.getElementById('seasonCalendar');
+  const legend = document.getElementById('calendarLegend');
+  const insight = document.getElementById('calendarInsight');
+  const subtitle = document.getElementById('calendarSubtitle');
+  const site = state.selectedSite;
+  const species = state.selectedSpecies;
+  legend.innerHTML = ''; insight.textContent = ''; subtitle.textContent = '';
+
+  const live = liveSite(site.id);
+  if (!live || !live.abundance) {
+    box.innerHTML = '<p>NEON has no mosquito trapping data for this site, so there is no season calendar.</p>';
+    return;
+  }
+  box.innerHTML = '<p style="color:#666">Loading month-by-month NEON data…</p>';
+  const detail = await loadSiteDetail(site.id);
+  if (state.selectedSite !== site || state.selectedSpecies !== species) return; // user moved on
+  if (!detail || !detail.calendar) {
+    box.innerHTML = '<p>The month-by-month NEON file for this site is not available yet. It is created by the monthly data refresh.</p>';
+    return;
+  }
+
+  const cal = detail.calendar;
+  const own = cal.species[species];
+  const series = own || cal.all;
+  const label = own ? `<em>${species}</em>` : 'all mosquito species';
+  const sampled = Object.keys(cal.trapNights).sort();
+  if (!sampled.length) { box.innerHTML = '<p>No sampled months.</p>'; return; }
+  const y0 = parseInt(sampled[0], 10), y1 = parseInt(sampled[sampled.length - 1], 10);
+  const val = ym => (cal.trapNights[ym] ? (series[ym] || 0) : null);
+  let max = 0;
+  for (const ym of sampled) max = Math.max(max, val(ym));
+  const level = v => (v === null ? -1 : v <= 0 || max <= 0 ? 0 : Math.max(1, Math.ceil(Math.sqrt(v / max) * 5)));
+  const fmt = v => (v >= 100 ? Math.round(v).toLocaleString() : v >= 10 ? v.toFixed(0) : v >= 1 ? v.toFixed(1) : v > 0 ? v.toFixed(2) : '0');
+
+  subtitle.innerHTML = `Average number of ${label} caught per trap-night in each month, from NEON CO₂ traps, ${formatMonth(sampled[0])} – ${formatMonth(sampled[sampled.length - 1])}. Darker green means more mosquitoes. Hover over a square for details.`;
+
+  let html = `<div style="display:grid; grid-template-columns: 52px repeat(12, minmax(38px, 1fr)); gap: 3px; min-width: 560px; font-size: 12px;">`;
+  html += '<div></div>' + MONTHS_SHORT.map(m => `<div style="text-align:center; font-weight:700; color:#333;">${m}</div>`).join('');
+  for (let y = y0; y <= y1; y++) {
+    html += `<div style="font-weight:700; color:#333; display:flex; align-items:center;">${y}</div>`;
+    for (let m = 1; m <= 12; m++) {
+      const ym = `${y}-${String(m).padStart(2, '0')}`;
+      const v = val(ym);
+      const lv = level(v);
+      if (lv < 0) {
+        html += `<div title="${MONTHS_SHORT[m - 1]} ${y}: not sampled" style="height:30px; border-radius:4px; background: repeating-linear-gradient(45deg, #e6e6e6, #e6e6e6 3px, #f7f7f7 3px, #f7f7f7 6px);"></div>`;
+      } else {
+        const tip = `${MONTHS_SHORT[m - 1]} ${y}: ${fmt(v)} per trap-night (${cal.trapNights[ym]} trap-nights)`;
+        html += `<div title="${tip}" style="height:30px; border-radius:4px; background:${CAL_COLORS[lv]}; color:${lv >= 4 ? '#fff' : '#1d3b26'}; display:flex; align-items:center; justify-content:center; font-size:11px; font-weight:600;">${v > 0 ? fmt(v) : ''}</div>`;
+      }
+    }
+  }
+  html += '</div>';
+  box.innerHTML = html;
+
+  // Legend: square-root bins so low counts still show up.
+  const edge = k => fmt((k / 5) ** 2 * max);
+  const sw = (bg, text, extra = '') => `<span style="display:inline-flex; align-items:center; gap:4px;"><span style="width:18px; height:14px; border-radius:3px; display:inline-block; background:${bg}; ${extra}"></span>${text}</span>`;
+  legend.innerHTML = sw('repeating-linear-gradient(45deg, #e6e6e6, #e6e6e6 3px, #f7f7f7 3px, #f7f7f7 6px)', 'Not sampled') +
+    sw(CAL_COLORS[0], 'None caught', 'border:1px solid #ccc;') +
+    [1, 2, 3, 4, 5].map(k => sw(CAL_COLORS[k], `${k === 1 ? '>0' : edge(k - 1)}–${edge(k)}`)).join('') +
+    '<span style="color:#666">(per trap-night)</span>';
+
+  // Season start / peak / end per year: first and last month at >=10% of that year's peak.
+  const perYear = [];
+  for (let y = y0; y <= y1; y++) {
+    const vals = Array.from({ length: 12 }, (_, i) => val(`${y}-${String(i + 1).padStart(2, '0')}`));
+    if (vals.filter(v => v !== null).length < 5) continue;
+    const ymax = Math.max(...vals.map(v => v || 0));
+    if (!(ymax > 0)) continue;
+    const on = vals.map(v => v !== null && v >= 0.1 * ymax);
+    const start = on.indexOf(true), end = on.lastIndexOf(true);
+    perYear.push({ y, start, end, peak: vals.indexOf(ymax), len: end - start + 1 });
+  }
+  if (!perYear.length) { insight.textContent = 'Too few sampled months to describe the season.'; return; }
+  const avg = arr => arr.reduce((a, b) => a + b, 0) / arr.length;
+  const mName = x => MONTHS_SHORT[Math.min(11, Math.max(0, Math.round(x)))];
+  let text = `<strong>Typical season (${perYear[0].y}–${perYear[perYear.length - 1].y}):</strong> ${own ? species : 'mosquitoes'} usually appear in ${mName(avg(perYear.map(p => p.start)))}, peak around ${mName(avg(perYear.map(p => p.peak)))}, and drop off after ${mName(avg(perYear.map(p => p.end)))}.`;
+  if (perYear.length >= 6) {
+    const first = perYear.slice(0, 3), last = perYear.slice(-3);
+    const dStart = avg(last.map(p => p.start)) - avg(first.map(p => p.start));
+    const dLen = avg(last.map(p => p.len)) - avg(first.map(p => p.len));
+    const desc = (d, more, less) => (Math.abs(d) < 0.5 ? null : `${Math.abs(d).toFixed(1)} months ${d > 0 ? more : less}`);
+    const s1 = desc(dStart, 'later', 'earlier'), s2 = desc(dLen, 'longer', 'shorter');
+    text += ` <strong>Change:</strong> in the last three sampled years (${last[0].y}–${last[2].y}) compared with the first three (${first[0].y}–${first[2].y}), the season ` +
+      (s1 || s2 ? [s1 ? `started ${s1}` : null, s2 ? `lasted ${s2}` : null].filter(Boolean).join(' and ') : 'started and lasted about the same') + '.';
+  }
+  text += ' <span style="color:#666">(Season = months with at least 10% of that year\'s peak catch.)</span>';
+  insight.innerHTML = text;
+}
+
+function renderSiteClimateText(siteData) {
+  const el = document.getElementById('hydrology');
+  const live = liveSite(state.selectedSite.id);
+  const w = live && live.weather;
+  if (!w) {
+    el.innerHTML = '<p>NEON weather data are not available for this site, so the temperature, rainfall and humidity on this page are estimates from the site\'s ecosystem type and latitude.</p>';
+    return;
+  }
+  const m = w.monthly;
+  const idx = arr => arr.map((v, i) => [v, i]).filter(x => x[0] !== null && x[0] !== undefined);
+  const lines = [];
+  const T = v => (state.isCelsius ? `${v.toFixed(1)}°C` : `${(v * 9 / 5 + 32).toFixed(1)}°F`);
+  const p = idx(m.precip);
+  if (p.length >= 10) {
+    const total = p.reduce((a, x) => a + x[0], 0) * 12 / p.length;
+    const sorted = [...p].sort((a, b) => b[0] - a[0]);
+    lines.push(`<strong>Rainfall:</strong> about ${Math.round(total).toLocaleString()} mm a year. Wettest months: ${sorted.slice(0, 3).map(x => `${MONTHS_SHORT[x[1]]} (${Math.round(x[0])} mm)`).join(', ')}. Driest: ${MONTHS_SHORT[sorted[sorted.length - 1][1]]} (${Math.round(sorted[sorted.length - 1][0])} mm).`);
+  }
+  const t = idx(m.tMean);
+  if (t.length >= 10) {
+    const lo = t.reduce((a, x) => (x[0] < a[0] ? x : a)), hi = t.reduce((a, x) => (x[0] > a[0] ? x : a));
+    lines.push(`<strong>Temperature:</strong> monthly averages range from ${T(lo[0])} in ${MONTHS_SHORT[lo[1]]} to ${T(hi[0])} in ${MONTHS_SHORT[hi[1]]}.`);
+  }
+  const h = idx(m.rh);
+  if (h.length >= 10) {
+    const lo = h.reduce((a, x) => (x[0] < a[0] ? x : a)), hi = h.reduce((a, x) => (x[0] > a[0] ? x : a));
+    lines.push(`<strong>Humidity:</strong> from ${Math.round(lo[0])}% in ${MONTHS_SHORT[lo[1]]} to ${Math.round(hi[0])}% in ${MONTHS_SHORT[hi[1]]}.`);
+  }
+  const pr = live.abundance && peakRange(live.abundance.monthlyMeanPerTrapNight);
+  if (pr && p.length >= 10) {
+    let wetBefore = 0;
+    for (let k = 1; k <= 2; k++) { const v = m.precip[(pr.start - k + 12) % 12]; if (v !== null) wetBefore += v; }
+    lines.push(`<strong>Before the mosquito peak:</strong> ${Math.round(wetBefore)} mm of rain falls on average in the two months before the catch rises (${MONTHS_SHORT[(pr.start + 10) % 12]}–${MONTHS_SHORT[(pr.start + 11) % 12]}). Standing water from that rain is where larvae develop.`);
+  }
+  lines.push(`<span style="font-size:13px; color:#666">Source: NEON weather measurements at this site, monthly averages${w.normalsYears ? ` for ${w.normalsYears}` : ''}; data through ${formatMonth(w.lastMonth)}.</span>`);
+  el.innerHTML = lines.map(x => `<p style="margin: 0 0 0.5rem 0;">${x}</p>`).join('');
+}
+
+function renderChartNotes(siteData) {
+  const lw = siteData.liveWeather;
+  const parts = [];
+  parts.push(siteData.isLiveAbundance ? 'Mosquitoes: real NEON trap counts (average per trap-night).' : 'Mosquitoes: modelled estimate (no NEON trapping data).');
+  if (lw && (lw.temp || lw.rain || lw.humidity)) {
+    const real = [lw.temp ? 'temperature' : null, lw.rain ? 'rainfall' : null, lw.humidity ? 'humidity' : null].filter(Boolean);
+    const est = ['temperature', 'rainfall', 'humidity'].filter(x => !real.includes(x));
+    parts.push(`Weather: NEON measurements of ${real.join(', ')}${lw.years ? `, averaged over ${lw.years}` : ''}.` + (est.length ? ` ${est.join(' and ')} estimated (not measured by NEON here).` : ''));
+  } else {
+    parts.push('Weather: estimated from ecosystem type and latitude (no NEON weather data for this site).');
+  }
+  document.getElementById('monthlyNote').textContent = parts.join(' ');
+  document.getElementById('annualNote').textContent = siteData.isLiveAbundance
+    ? 'Total mosquitoes caught each year in NEON traps (estimated from NEON\'s weighed subsamples), and the estimated number infected (catch × this species\' observed infection rate). Trapping effort varies from year to year.'
+    : 'Modelled estimate (no NEON trapping data for this site).';
 }
 
 function renderMonthlyChart(siteData) {
@@ -1736,8 +2245,8 @@ function renderMonthlyChart(siteData) {
       },
       scales: {
         x: { ticks: { color: '#000000', font: { size: 16, weight: 'bold' } } },
-        y: { type: 'linear', display: true, position: 'left', title: { display: true, text: `${species} Count`, font: { size: 16, weight: 'bold' } }, ticks: { color: '#000000', font: { size: 15, weight: 'bold' } } },
-        'y-infections': { type: 'linear', display: true, position: 'left', title: { display: true, text: `${species} Infections`, font: { size: 14, weight: 'bold' } }, ticks: { color: '#e24a4a', font: { size: 12, weight: 'bold' } } },
+        y: { type: 'linear', display: true, position: 'left', beginAtZero: true, title: { display: true, text: `${species} Count`, font: { size: 16, weight: 'bold' } }, ticks: { color: '#000000', font: { size: 15, weight: 'bold' } } },
+        'y-infections': { type: 'linear', display: true, position: 'left', beginAtZero: true, suggestedMax: 1, title: { display: true, text: `${species} Infections (est.)`, font: { size: 14, weight: 'bold' } }, ticks: { color: '#e24a4a', font: { size: 12, weight: 'bold' } } },
         y1: { type: 'linear', display: true, position: 'center', title: { display: true, text: 'Rainfall (mm)', font: { size: 16, weight: 'bold' } }, ticks: { color: '#000000', font: { size: 15, weight: 'bold' } } },
         y2: { type: 'linear', display: true, position: 'right', title: { display: true, text: `Temperature (${tempLabel})`, font: { size: 16, weight: 'bold' } }, ticks: { color: '#000000', font: { size: 15, weight: 'bold' } } },
         y3: { type: 'linear', display: false, min: 0, max: 100 }
@@ -1829,306 +2338,116 @@ function renderAnnualChart(siteData) {
   });
 }
 
-function renderTemperatureChart(siteData) {
-  const ctx = document.getElementById('chartTemp').getContext('2d');
-  if (state.charts.temp) state.charts.temp.destroy();
-
-  const tempData = state.isCelsius
-    ? siteData.seasonalTemp
-    : siteData.seasonalTemp.map(c => (c * 9/5) + 32);
-  const tempLabel = state.isCelsius ? '°C' : '°F';
-
-  // Calculate species-specific data
-  const disease = state.selectedDisease;
-  const species = state.selectedSpecies;
-  const diseaseData = sampleData.diseases[disease];
-  
-  // Get all species that carry this disease
-  const allSpeciesForDisease = diseaseData.species;
-  const selectedSpeciesData = allSpeciesForDisease.find(s => s.name === species);
-  
-  // Calculate infection rate for this species
-  const speciesInfectionRate = selectedSpeciesData.tested > 0 ? selectedSpeciesData.positive / selectedSpeciesData.tested : 0;
-  
-  // This species' seasonal catch (real NEON counts when available)
-  const catchData = speciesCatch(siteData, species, allSpeciesForDisease);
-  const seasonalSpeciesMosquitoes = catchData.seasonal;
-  const seasonalSpeciesInfections = catchData.live
-    ? seasonalSpeciesMosquitoes.map(n => roundCount(n * speciesInfectionRate, true))
-    : siteData.seasonalMosquitoes.map(season => Math.round(season * speciesInfectionRate));
-
-  // Determine if we have negative temperatures
-  const hasNegativeTemp = tempData.some(t => t < 0);
-  
-  // Calculate appropriate scale for negative temps
-  const minTemp = Math.min(...tempData);
-  const yMin = hasNegativeTemp ? Math.floor(minTemp) - 5 : 0;
-
-  state.charts.temp = new Chart(ctx, {
-    type: 'bar',
-    data: {
-      labels: siteData.seasons,
-      datasets: [
-        {
-          label: `Temperature (${tempLabel})`,
-          data: tempData,
-          backgroundColor: '#e24a4a',
-          borderColor: '#c23a3a',
-          borderWidth: 2,
-          yAxisID: 'y',
-          type: 'bar'
-        },
-        {
-          label: 'Rainfall (mm)',
-          data: siteData.seasonalRainfall,
-          backgroundColor: 'rgba(74, 144, 226, 0.3)',
-          borderColor: '#4a90e2',
-          borderWidth: 2,
-          yAxisID: 'y1',
-          type: 'bar'
-        },
-        {
-          label: 'Avg Humidity (%)',
-          data: siteData.seasonalHumidity,
-          backgroundColor: 'rgba(155, 89, 182, 0.2)',
-          borderColor: '#9b59b6',
-          borderWidth: 2,
-          yAxisID: 'y3',
-          type: 'bar',
-          pointRadius: 5,
-          pointBackgroundColor: '#9b59b6',
-          pointBorderColor: '#9b59b6'
-        },
-        {
-          label: `${species} Caught${catchData.live ? " (avg per trap-night)" : ""}`,
-          data: seasonalSpeciesMosquitoes,
-          borderColor: '#2e5339',
-          backgroundColor: 'rgba(46, 83, 57, 0.2)',
-          borderWidth: 3,
-          yAxisID: 'y2',
-          type: 'line',
-          tension: 0.4,
-          fill: true
-        },
-        {
-          label: `${species} with ${disease}`,
-          data: seasonalSpeciesInfections,
-          borderColor: '#e24a4a',
-          yAxisID: 'y2',
-          type: 'line',
-          tension: 0.4,
-          borderWidth: 2,
-          borderDash: [5, 5],
-          pointRadius: 5,
-          pointBackgroundColor: '#e24a4a',
-          pointBorderColor: '#e24a4a'
-        }
-      ]
-    },
-    options: {
-      responsive: true,
-      interaction: { mode: 'index', intersect: false },
-      scales: {
-        x: { ticks: { color: '#000000', font: { size: 16, weight: 'bold' } } },
-        y: {
-          type: 'linear',
-          display: true,
-          position: 'left',
-          min: yMin,
-          title: { display: true, text: `Temperature (${tempLabel})`, font: { size: 16, weight: 'bold' } },
-          ticks: { color: '#000000', font: { size: 15, weight: 'bold' } }
-        },
-        y1: {
-          type: 'linear',
-          display: true,
-          position: 'center',
-          title: { display: true, text: 'Rainfall (mm)', font: { size: 16, weight: 'bold' } },
-          ticks: { color: '#000000', font: { size: 15, weight: 'bold' } }
-        },
-        y2: {
-          type: 'linear',
-          display: true,
-          position: 'right',
-          title: { display: true, text: `${species} Count`, font: { size: 16, weight: 'bold' } },
-          ticks: { color: '#000000', font: { size: 15, weight: 'bold' } }
-        },
-        y3: {
-          type: 'linear',
-          display: false,
-          min: 0,
-          max: 100
-        }
-      }
-    },
-    plugins: [{
-      afterDatasetsDraw(chart) {
-        const humidityDatasetIndex = 2;
-        const dataset = chart.data.datasets[humidityDatasetIndex];
-        const meta = chart.getDatasetMeta(humidityDatasetIndex);
-        const ctx = chart.ctx;
-
-        ctx.fillStyle = '#9b59b6';
-        ctx.font = 'bold 12px Arial';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'bottom';
-
-        meta.data.forEach((datapoint, index) => {
-          const { x, y } = datapoint.getProps(['x', 'y']);
-          const value = dataset.data[index];
-          ctx.fillText(Math.round(value) + '%', x, y - 8);
-        });
-      }
-    }]
-  });
-}
-
 function renderCDCChart() {
-  const ctx = document.getElementById('chartCDC').getContext('2d');
-  if (state.charts.cdc) state.charts.cdc.destroy();
+  const canvas = document.getElementById('chartCDC');
+  const note = document.getElementById('cdcNote');
+  if (state.charts.cdc) { state.charts.cdc.destroy(); state.charts.cdc = null; }
 
   const disease = state.selectedDisease;
-  const species = state.selectedSpecies;
-  const cdcDisease = sampleData.cdcData[disease];
-  
-  if (!cdcDisease) return;
+  const cdc = sampleData.cdcData[disease];
+  if (!cdc || !cdc.years.length) {
+    canvas.style.display = 'none';
+    note.innerHTML = /screen|viridae$/i.test(disease)
+      ? `<strong>No CDC comparison:</strong> “${disease}” is a lab screen that covers many related viruses, and CDC counts human cases by specific virus. Choose a specific virus (a follow-up test row) to compare.`
+      : `<strong>No CDC comparison:</strong> CDC does not publish yearly U.S. human case counts for ${disease}.`;
+    return;
+  }
+  canvas.style.display = '';
 
-  // Get species-specific infection data
-  const diseaseData = sampleData.diseases[disease];
-  const selectedSpeciesData = diseaseData.species.find(s => s.name === species);
-  
-  if (!selectedSpeciesData) return;
-
-  // Calculate this species' infection rate
-  const speciesInfectionRate = selectedSpeciesData.positive / selectedSpeciesData.tested;
-  
-  // Aggregate NEON data across ALL sites carrying this disease
-  const sitesWithDisease = sampleData.sites.filter(site => site.diseases.includes(disease));
-  const annualYears = [2014, 2015, 2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024];
-  
-  const networkNeonInfections = annualYears.map(year => {
-    let totalInfections = 0;
-    sitesWithDisease.forEach(site => {
-      const siteData = generateSiteClimateData(site);
-      const yearIndex = annualYears.indexOf(year);
-      if (yearIndex >= 0) {
-        const siteYearInfections = siteData.annualInfections[yearIndex];
-        // Scale to this species' infection rate
-        totalInfections += Math.round(siteYearInfections * speciesInfectionRate);
+  // NEON: positive pools for this disease per year, summed over every NEON site and species.
+  const snap = state.liveNeonSnapshot;
+  const neonByYear = {};
+  let neonLast = null;
+  if (snap && snap.sites) {
+    for (const site of Object.values(snap.sites)) {
+      const da = site.pathogen && site.pathogen.diseaseAnnual && site.pathogen.diseaseAnnual[disease];
+      if (!da) continue;
+      for (const [y, v] of Object.entries(da)) {
+        neonByYear[y] = neonByYear[y] || { tested: 0, positive: 0 };
+        neonByYear[y].tested += v.tested;
+        neonByYear[y].positive += v.positive;
       }
-    });
-    return totalInfections;
-  });
-  
-  const cdcCasesData = cdcDisease.humanCases;
-  
-  // Get average humidity across all NEON sites with this disease
-  const humidityByYear = annualYears.map((year, i) => {
-    let totalHumidity = 0;
-    sitesWithDisease.forEach(site => {
-      const siteData = generateSiteClimateData(site);
-      const avgHumidity = (siteData.seasonalHumidity[0] + siteData.seasonalHumidity[1] + siteData.seasonalHumidity[2] + siteData.seasonalHumidity[3]) / 4;
-      totalHumidity += avgHumidity;
-    });
-    const networkAvgHumidity = sitesWithDisease.length > 0 ? totalHumidity / sitesWithDisease.length : 50;
-    // Add slight year-to-year variation
-    return Math.min(100, Math.max(20, networkAvgHumidity + (Math.sin(i * 0.5) * 5)));
-  });
-  
-  state.charts.cdc = new Chart(ctx, {
+      if (site.pathogen.lastMonth && (!neonLast || site.pathogen.lastMonth > neonLast)) neonLast = site.pathogen.lastMonth;
+    }
+  }
+  const neonYears = Object.keys(neonByYear).map(Number);
+  const allYears = [...new Set([...cdc.years, ...neonYears])].filter(y => y >= 2014).sort((a, b) => a - b);
+  const cases = allYears.map(y => { const i = cdc.years.indexOf(y); return i >= 0 ? cdc.humanCases[i] : null; });
+  const deaths = allYears.map(y => { const i = cdc.years.indexOf(y); return i >= 0 ? cdc.humanDeaths[i] : null; });
+  const neonPos = allYears.map(y => (neonByYear[y] ? neonByYear[y].positive : null));
+  const hasNeon = neonPos.some(v => v !== null);
+  const hasDeaths = deaths.some(v => v !== null && v !== undefined);
+
+  const datasets = [{
+    label: 'CDC: human cases (U.S. states)',
+    data: cases,
+    type: 'bar',
+    backgroundColor: 'rgba(226, 74, 74, 0.55)',
+    borderColor: '#c23a3a',
+    borderWidth: 1,
+    yAxisID: 'y1',
+    order: 2
+  }];
+  if (hasDeaths) datasets.push({
+    label: 'CDC: deaths',
+    data: deaths,
     type: 'line',
-    data: {
-      labels: cdcDisease.years,
-      datasets: [
-        {
-          label: `NEON Network: ${species} with ${disease} (all sites)`,
-          data: networkNeonInfections,
-          borderColor: '#2e5339',
-          backgroundColor: 'rgba(46, 83, 57, 0.1)',
-          yAxisID: 'y',
-          tension: 0.4,
-          fill: true,
-          borderWidth: 3
-        },
-        {
-          label: 'CDC: Human Cases (US)',
-          data: cdcCasesData,
-          borderColor: '#e24a4a',
-          backgroundColor: 'rgba(226, 74, 74, 0.1)',
-          yAxisID: 'y1',
-          tension: 0.4,
-          fill: true,
-          borderWidth: 3
-        },
-        {
-          label: 'Avg Humidity (%)',
-          data: humidityByYear,
-          borderColor: '#9b59b6',
-          yAxisID: 'y2',
-          tension: 0.4,
-          borderDash: [5, 5],
-          borderWidth: 2,
-          pointRadius: 5,
-          pointBackgroundColor: '#9b59b6',
-          pointBorderColor: '#9b59b6',
-          type: 'line'
-        }
-      ]
-    },
+    borderColor: '#7a1f1f',
+    borderDash: [4, 4],
+    pointRadius: 4,
+    yAxisID: 'y1',
+    spanGaps: false,
+    order: 1
+  });
+  if (hasNeon) datasets.push({
+    label: `NEON: mosquito pools positive for ${disease} (all sites)`,
+    data: neonPos,
+    type: 'line',
+    borderColor: '#2e5339',
+    backgroundColor: '#2e5339',
+    borderWidth: 3,
+    pointRadius: 5,
+    yAxisID: 'y',
+    spanGaps: false,
+    order: 0
+  });
+
+  state.charts.cdc = new Chart(canvas.getContext('2d'), {
+    data: { labels: allYears, datasets },
     options: {
       responsive: true,
       interaction: { mode: 'index', intersect: false },
       plugins: {
-        datalabels: {
-          display: false
+        tooltip: {
+          callbacks: {
+            afterBody: items => {
+              const y = allYears[items[0].dataIndex];
+              const n = neonByYear[y];
+              return n ? `NEON mosquitoes tested: ${n.tested.toLocaleString()}` : '';
+            }
+          }
         }
       },
       scales: {
-        x: { ticks: { color: '#000000', font: { size: 16, weight: 'bold' } } },
+        x: { ticks: { color: '#000000', font: { size: 15, weight: 'bold' } } },
         y: {
-          type: 'linear',
-          display: true,
-          position: 'left',
-          title: { display: true, text: `${species} Infections (Network)`, font: { size: 16, weight: 'bold' } },
-          ticks: { color: '#2e5339', font: { size: 15, weight: 'bold' } }
+          display: hasNeon, position: 'left', beginAtZero: true,
+          title: { display: true, text: 'NEON positive pools', font: { size: 15, weight: 'bold' } },
+          ticks: { color: '#2e5339', precision: 0, font: { size: 14, weight: 'bold' } }
         },
         y1: {
-          type: 'linear',
-          display: true,
-          position: 'center',
-          title: { display: true, text: `CDC ${disease} Cases in Humans`, font: { size: 16, weight: 'bold' } },
-          ticks: { color: '#e24a4a', font: { size: 15, weight: 'bold' } }
-        },
-        y2: {
-          type: 'linear',
-          display: true,
-          position: 'right',
-          title: { display: true, text: 'Avg Humidity (%)', font: { size: 16, weight: 'bold' } },
-          min: 0,
-          max: 100,
-          ticks: { color: '#9b59b6', font: { size: 15, weight: 'bold' } }
+          position: 'right', beginAtZero: true, grid: { drawOnChartArea: !hasNeon },
+          title: { display: true, text: 'CDC human cases', font: { size: 15, weight: 'bold' } },
+          ticks: { color: '#c23a3a', font: { size: 14, weight: 'bold' } }
         }
       }
-    },
-    plugins: [{
-      afterDatasetsDraw(chart) {
-        const humidityDatasetIndex = 2;
-        const dataset = chart.data.datasets[humidityDatasetIndex];
-        const meta = chart.getDatasetMeta(humidityDatasetIndex);
-        const ctx = chart.ctx;
-
-        ctx.fillStyle = '#9b59b6';
-        ctx.font = 'bold 12px Arial';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'bottom';
-
-        meta.data.forEach((datapoint, index) => {
-          const { x, y } = datapoint.getProps(['x', 'y']);
-          const value = dataset.data[index];
-          ctx.fillText(Math.round(value) + '%', x, y - 12);
-        });
-      }
-    }]
+    }
   });
+
+  note.innerHTML = `<strong>Human cases:</strong> ${cdc.source}${cdc.sourceUrl ? ` (<a href="${cdc.sourceUrl}" target="_blank" rel="noopener">source</a>)` : ''}. ` +
+    (hasNeon
+      ? `<strong>Mosquitoes:</strong> pools that tested positive for ${disease} across all NEON sites${neonLast ? `; NEON has published pathogen results through ${formatMonth(neonLast)}` : ''}. Years with no bar or point have no published data.`
+      : `NEON has no ${disease} test results to plot.`);
 }
 
 function renderProjectionChart(siteData) {
@@ -2139,12 +2458,18 @@ function renderProjectionChart(siteData) {
   const currentPopulation = siteData.annualMosquitoes[siteData.annualMosquitoes.length - 1];
   const currentInfections = siteData.annualInfections[siteData.annualInfections.length - 1];
   
-  // Calculate trend
-  const yearOverYearGrowth = (siteData.annualMosquitoes[siteData.annualMosquitoes.length - 1] - 
-                               siteData.annualMosquitoes[siteData.annualMosquitoes.length - 2]) / 
-                              siteData.annualMosquitoes[siteData.annualMosquitoes.length - 2];
+  // Calculate trend: least-squares slope over the measured years, as a yearly
+  // fraction of the average, limited to +/-5% a year so one odd year can't dominate.
+  const series = siteData.annualMosquitoes;
+  const n = series.length;
+  const xMean = (n - 1) / 2;
+  const yMean = series.reduce((a, b) => a + b, 0) / n || 1;
+  let num = 0, den = 0;
+  series.forEach((y, i) => { num += (i - xMean) * (y - yMean); den += (i - xMean) ** 2; });
+  const yearOverYearGrowth = Math.max(-0.05, Math.min(0.05, den ? (num / den) / yMean : 0));
 
-  const projectionYears = [2024, 2029, 2034, 2039, 2044, 2049, 2054];
+  const startYear = new Date().getFullYear();
+  const projectionYears = [0, 5, 10, 15, 20, 25, 30].map(k => startYear + k);
   const projectedMosquitoPopulation = [];
   const projectedDiseaseTransmission = [];
   const projectedTemperatureC = [];
@@ -2152,17 +2477,18 @@ function renderProjectionChart(siteData) {
   const projectedHabitatExpansion = [];
 
   // Generate projections with site-specific growth rates
-  let basePop = currentPopulation;
+  // Start from the average of the last 3 measured years rather than one year.
+  let basePop = Math.round(series.slice(-3).reduce((a, b) => a + b, 0) / Math.min(3, n));
   const baseTemp = (siteData.seasonalTemp[0] + siteData.seasonalTemp[1] + siteData.seasonalTemp[2] + siteData.seasonalTemp[3]) / 4;
   let currentTemp = baseTemp;
 
   for (let i = 0; i < projectionYears.length; i++) {
     // Mosquito population growth
-    const mosquitoGrowth = basePop * Math.pow(1 + yearOverYearGrowth, i);
+    const mosquitoGrowth = basePop * Math.pow(1 + yearOverYearGrowth, i * 5);
     projectedMosquitoPopulation.push(Math.round(mosquitoGrowth));
 
     // Disease transmission (increases with population)
-    const transmissionGrowth = currentInfections * Math.pow(1.05 + yearOverYearGrowth, i);
+    const transmissionGrowth = currentInfections * Math.pow(1 + yearOverYearGrowth, i * 5) * (1 + i * 0.05);
     projectedDiseaseTransmission.push(Math.round(transmissionGrowth));
 
     // Temperature increase (0.3°C per 5 years = 0.06°C/year)
@@ -2315,18 +2641,12 @@ async function loadLiveDataSnapshots() {
   // Rebuild any per-site profiles that were generated before the snapshot arrived.
   sampleData.siteClimateProfiles = {};
 
-  // Optional: a CDC snapshot of human case counts, if one is ever added.
+  // CDC human case counts written by the monthly refresh (same sources as CDC_HISTORY).
   let mergedCdcDiseases = 0;
   if (cdcSnapshot) {
     for (const [disease, entry] of Object.entries(cdcSnapshot)) {
-      if (!entry || !entry.available || !entry.humanCasesByYear) continue;
-      const years = Object.keys(entry.humanCasesByYear).map(Number).sort((a, b) => a - b);
-      if (!years.length || !sampleData.cdcData[disease]) continue;
-      sampleData.cdcData[disease] = {
-        humanCases: years.map(y => entry.humanCasesByYear[String(y)]),
-        humanDeaths: sampleData.cdcData[disease].humanDeaths || years.map(() => 0),
-        years
-      };
+      if (disease.startsWith('_') || !entry || !entry.available || !entry.humanCasesByYear) continue;
+      sampleData.cdcData[disease] = cdcFromHistory(entry);
       mergedCdcDiseases++;
     }
   }
