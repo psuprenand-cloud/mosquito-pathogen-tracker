@@ -1,0 +1,240 @@
+{
+ "West Nile Virus": {
+  "available": true,
+  "humanCasesByYear": {
+   "2014": 2205,
+   "2015": 2175,
+   "2016": 2150,
+   "2017": 2097,
+   "2018": 2647,
+   "2019": 971,
+   "2020": 731,
+   "2021": 2911,
+   "2022": 1132,
+   "2023": 2628,
+   "2024": 1808
+  },
+  "humanDeathsByYear": {
+   "2014": 97,
+   "2015": 146,
+   "2016": 106,
+   "2017": 146,
+   "2018": 167,
+   "2019": 60,
+   "2020": 66,
+   "2021": 227,
+   "2022": 93,
+   "2023": 194,
+   "2024": 173
+  },
+  "territoryCasesByYear": null,
+  "source": "CDC MMWR annual reports, 'West Nile Virus and Other Nationally Notifiable Arboviral Diseases — United States' (2014–2024), Table 1",
+  "sourceUrl": "https://www.cdc.gov/mmwr/volumes/75/wr/mm7529a1.htm"
+ },
+ "Eastern Equine Encephalitis": {
+  "available": true,
+  "humanCasesByYear": {
+   "2014": 8,
+   "2015": 6,
+   "2016": 7,
+   "2017": 5,
+   "2018": 6,
+   "2019": 38,
+   "2020": 13,
+   "2021": 5,
+   "2022": 1,
+   "2023": 7,
+   "2024": 19
+  },
+  "humanDeathsByYear": {
+   "2014": 2,
+   "2015": 4,
+   "2016": 3,
+   "2017": 2,
+   "2018": 1,
+   "2019": 19,
+   "2020": 4,
+   "2021": 2,
+   "2022": null,
+   "2023": 1,
+   "2024": 5
+  },
+  "territoryCasesByYear": null,
+  "source": "CDC MMWR annual arboviral disease reports (2014–2024), Table 1",
+  "sourceUrl": "https://www.cdc.gov/mmwr/volumes/75/wr/mm7529a1.htm"
+ },
+ "St. Louis Encephalitis": {
+  "available": true,
+  "humanCasesByYear": {
+   "2014": 10,
+   "2015": 23,
+   "2016": 8,
+   "2017": 11,
+   "2018": 8,
+   "2019": 17,
+   "2020": 16,
+   "2021": 17,
+   "2022": 33,
+   "2023": 21,
+   "2024": 2
+  },
+  "humanDeathsByYear": {
+   "2014": 0,
+   "2015": 2,
+   "2016": 2,
+   "2017": 0,
+   "2018": 1,
+   "2019": 0,
+   "2020": 3,
+   "2021": 0,
+   "2022": 3,
+   "2023": 2,
+   "2024": 0
+  },
+  "territoryCasesByYear": null,
+  "source": "CDC MMWR annual arboviral disease reports (2014–2024), Table 1",
+  "sourceUrl": "https://www.cdc.gov/mmwr/volumes/75/wr/mm7529a1.htm"
+ },
+ "La Crosse Encephalitis": {
+  "available": true,
+  "humanCasesByYear": {
+   "2014": 80,
+   "2015": 55,
+   "2016": 35,
+   "2017": 63,
+   "2018": 86,
+   "2019": 55,
+   "2020": 88,
+   "2021": 40,
+   "2022": 22,
+   "2023": 35,
+   "2024": 37
+  },
+  "humanDeathsByYear": {
+   "2014": 3,
+   "2015": 0,
+   "2016": 0,
+   "2017": 0,
+   "2018": 0,
+   "2019": 0,
+   "2020": 0,
+   "2021": 0,
+   "2022": 0,
+   "2023": 0,
+   "2024": 0
+  },
+  "territoryCasesByYear": null,
+  "source": "CDC MMWR annual arboviral disease reports (2014–2024), Table 1",
+  "sourceUrl": "https://www.cdc.gov/mmwr/volumes/75/wr/mm7529a1.htm"
+ },
+ "Jamestown Canyon Virus": {
+  "available": true,
+  "humanCasesByYear": {
+   "2014": 11,
+   "2015": 11,
+   "2016": 15,
+   "2017": 75,
+   "2018": 41,
+   "2019": 45,
+   "2020": 13,
+   "2021": 32,
+   "2022": 12,
+   "2023": 27,
+   "2024": 27
+  },
+  "humanDeathsByYear": {
+   "2014": 0,
+   "2015": 0,
+   "2016": 0,
+   "2017": 2,
+   "2018": 1,
+   "2019": 2,
+   "2020": 0,
+   "2021": 2,
+   "2022": 0,
+   "2023": 3,
+   "2024": 2
+  },
+  "territoryCasesByYear": null,
+  "source": "CDC MMWR annual arboviral disease reports (2014–2024), Table 1",
+  "sourceUrl": "https://www.cdc.gov/mmwr/volumes/75/wr/mm7529a1.htm"
+ },
+ "Zika": {
+  "available": true,
+  "humanCasesByYear": {
+   "2015": 62,
+   "2016": 5168,
+   "2017": 452,
+   "2018": 74,
+   "2019": 28,
+   "2020": 4,
+   "2021": 2,
+   "2022": 5,
+   "2023": 7,
+   "2024": 22,
+   "2025": 10
+  },
+  "humanDeathsByYear": {},
+  "territoryCasesByYear": {
+   "2015": 10,
+   "2016": 36512,
+   "2017": 666,
+   "2018": 148,
+   "2019": 74,
+   "2020": 57,
+   "2021": 32,
+   "2022": 17,
+   "2023": 30,
+   "2024": 10,
+   "2025": 0
+  },
+  "source": "CDC, Zika Cases in the United States (US states: locally acquired + travel-associated; finalized Sept 2026)",
+  "sourceUrl": "https://www.cdc.gov/zika/zika-cases-us/index.html"
+ },
+ "Chikungunya": {
+  "available": true,
+  "humanCasesByYear": {
+   "2014": 2811,
+   "2015": 896,
+   "2016": 248,
+   "2017": 156,
+   "2018": 116,
+   "2019": 192,
+   "2020": 33,
+   "2021": 36,
+   "2022": 81,
+   "2023": 152,
+   "2024": 241,
+   "2025": 689
+  },
+  "humanDeathsByYear": {},
+  "territoryCasesByYear": {
+   "2014": 4710,
+   "2015": 237,
+   "2016": 181,
+   "2017": 39,
+   "2018": 8,
+   "2019": 2,
+   "2020": 0,
+   "2021": 0,
+   "2022": 0,
+   "2023": 0,
+   "2024": 0,
+   "2025": 1
+  },
+  "source": "CDC, Chikungunya in the United States (US states: locally acquired + travel-associated; finalized Sept 2026)",
+  "sourceUrl": "https://www.cdc.gov/chikungunya/data-maps/chikungunya-us.html"
+ },
+ "Dengue": {
+  "available": true,
+  "humanCasesByYear": {
+   "2024": 3798
+  },
+  "humanDeathsByYear": {
+   "2024": 6
+  },
+  "territoryCasesByYear": null,
+  "source": "CDC MMWR, 'Increase in Travel-Associated and Locally Acquired Dengue Cases — United States, 2024'. CDC publishes earlier yearly counts only in an interactive dashboard (2010–2023 averaged 828 cases a year).",
+  "sourceUrl": "https://www.cdc.gov/mmwr/volumes/75/wr/mm7518a1.htm"
+ }
+}

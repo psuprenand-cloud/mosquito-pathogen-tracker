@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-16T16:17:49.282Z",
+  "generatedAt": "2026-12-16T17:33:39.943Z",
   "schedule": "Monthly (GitHub Action .github/workflows/refresh-data.yml)",
   "complete": true,
   "neon": {
@@ -7,10 +7,22 @@
     "sitesWithPathogenTests": 41,
     "latestAbundanceMonth": "2026-11",
     "latestPathogenMonth": "2022-11",
-    "siteMonthsDownloadedThisRun": 2841,
-    "apiRequestsThisRun": 19160,
-    "pathogenTestsLinkedToSpeciesThisRun": 75546,
-    "pathogenTestsWithoutSpeciesThisRun": 0
+    "siteMonthsDownloadedThisRun": 2745,
+    "apiRequestsThisRun": 14686,
+    "pathogenTestsLinkedToSpeciesThisRun": 4516,
+    "pathogenTestsWithoutSpeciesThisRun": 0,
+    "sitesWithWeather": 20,
+    "latestWeatherMonth": "2026-11"
+  },
+  "cdcLatestYear": {
+    "West Nile Virus": "2024",
+    "Eastern Equine Encephalitis": "2024",
+    "St. Louis Encephalitis": "2024",
+    "La Crosse Encephalitis": "2024",
+    "Jamestown Canyon Virus": "2024",
+    "Zika": "2025",
+    "Chikungunya": "2025",
+    "Dengue": "2024"
   },
   "tableColumns": {
     "mos_trapping": [
@@ -267,9 +279,73 @@
       "identifiedBy",
       "laboratoryName",
       "dataQF"
+    ],
+    "wss_daily_temp": [
+      "date",
+      "wssTempTripleMean",
+      "wssTempTripleMinimum",
+      "wssTempTripleMaximum",
+      "wssTempTripleVariance",
+      "wssTempTripleStdErMean",
+      "wssTempTripleNumPts",
+      "tempTripleQF"
+    ],
+    "wss_daily_humid": [
+      "date",
+      "wssRHMean",
+      "wssRHMinimum",
+      "wssRHMaximum",
+      "wssRHVariance",
+      "wssRHStdErMean",
+      "wssRHNumPts",
+      "RHQF",
+      "wssDewTempMean",
+      "wssDewTempMinimum",
+      "wssDewTempMaximum",
+      "wssDewTempVariance",
+      "wssDewTempStdErMean",
+      "wssDewTempNumPts",
+      "dewTempQF"
+    ],
+    "wss_monthly_temp": [
+      "yearMonth",
+      "wssTempTripleMean",
+      "wssTempTripleMinimum",
+      "wssTempTripleMaximum",
+      "wssTempTripleVariance",
+      "wssTempTripleStdErMean",
+      "wssTempTripleNumPts",
+      "tempTripleQF"
+    ],
+    "wss_monthly_humid": [
+      "yearMonth",
+      "wssRHMean",
+      "wssRHMinimum",
+      "wssRHMaximum",
+      "wssRHVariance",
+      "wssRHStdErMean",
+      "wssRHNumPts",
+      "RHQF",
+      "wssDewTempMean",
+      "wssDewTempMinimum",
+      "wssDewTempMaximum",
+      "wssDewTempVariance",
+      "wssDewTempStdErMean",
+      "wssDewTempNumPts",
+      "dewTempQF"
+    ],
+    "wss_monthly_precip": [
+      "yearMonth",
+      "wssPrecipTotal",
+      "precipQF"
+    ],
+    "wss_daily_precip": [
+      "date",
+      "wssPrecipTotal",
+      "precipQF"
     ]
   },
-  "runSeconds": 2264,
+  "runSeconds": 1852,
   "warningCount": 0,
   "warnings": []
 }
