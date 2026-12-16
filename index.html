@@ -708,6 +708,45 @@ function applyLiveAbundance(site, profile) {
   return profile;
 }
 
+// Mosquito counts for the selected species at the selected site.
+// With NEON data: that species' own catch (monthly = mean per trap-night,
+// annual = total caught). If NEON didn't identify the species (e.g. "Species
+// not recorded"), all species combined. Without NEON data: the modelled site
+// numbers scaled by the species' share of mosquitoes tested.
+function speciesCatch(siteData, species, allSpeciesForDisease) {
+  const live = state.selectedSite && liveSite(state.selectedSite.id);
+  const a = live && live.abundance;
+  const seasonal = m => [(m[0] + m[1] + m[11]) / 3, (m[2] + m[3] + m[4]) / 3, (m[5] + m[6] + m[7]) / 3, (m[8] + m[9] + m[10]) / 3]
+    .map(v => Math.round(v * 100) / 100);
+  if (siteData.isLiveAbundance && a) {
+    const own = a.speciesMonthlyMeanPerTrapNight && a.speciesMonthlyMeanPerTrapNight[species];
+    if (own) {
+      const byYear = (a.speciesAnnual && a.speciesAnnual[species]) || {};
+      return {
+        monthly: own,
+        annual: siteData.annualYears.map(y => byYear[String(y)] || 0),
+        seasonal: seasonal(own),
+        live: true
+      };
+    }
+    return { monthly: siteData.monthlyMosquitoes, annual: siteData.annualMosquitoes, seasonal: siteData.seasonalMosquitoes, live: true };
+  }
+  const total = allSpeciesForDisease.reduce((sum, s) => sum + s.tested, 0);
+  const sel = allSpeciesForDisease.find(s => s.name === species);
+  const share = sel && total ? sel.tested / total : 0;
+  return {
+    monthly: siteData.monthlyMosquitoes.map(m => Math.round(m * share)),
+    annual: siteData.annualMosquitoes.map(m => Math.round(m * share)),
+    seasonal: siteData.seasonalMosquitoes.map(m => Math.round(m * share)),
+    live: false
+  };
+}
+
+// Small real numbers (e.g. 0.4 mosquitoes per trap-night) must not round to 0.
+function roundCount(x, live) {
+  return live ? Math.round(x * 100) / 100 : Math.round(x);
+}
+
 // Generate site-specific climate profiles based on ecosystem and location
 function generateSiteClimateData(site) {
   const key = site.id;
@@ -1553,23 +1592,15 @@ function renderMonthlyChart(siteData) {
   const allSpeciesForDisease = diseaseData.species;
   const selectedSpeciesData = allSpeciesForDisease.find(s => s.name === species);
   
-  // Calculate this species' proportion of total catch
-  const totalSpeciesTested = allSpeciesForDisease.reduce((sum, s) => sum + s.tested, 0);
-  const speciesProportionOfCatch = selectedSpeciesData.tested / totalSpeciesTested;
-  
-  // Scale monthly mosquitoes to this species
-  const monthlySpeciesMosquitoes = siteData.monthlyMosquitoes.map(month => 
-    Math.round(month * speciesProportionOfCatch)
-  );
+  // This species' monthly catch (real NEON counts when available)
+  const catchData = speciesCatch(siteData, species, allSpeciesForDisease);
+  const monthlySpeciesMosquitoes = catchData.monthly;
   
   // Calculate species infection rate
-  const speciesInfectionRate = selectedSpeciesData.positive / selectedSpeciesData.tested;
+  const speciesInfectionRate = selectedSpeciesData.tested > 0 ? selectedSpeciesData.positive / selectedSpeciesData.tested : 0;
   
-  // Calculate monthly infections for this species (peak during summer months)
-  const monthlySpeciesInfections = siteData.monthlyMosquitoes.map((month, i) => {
-    const speciesMonth = Math.round(month * speciesProportionOfCatch);
-    return Math.round(speciesMonth * speciesInfectionRate);
-  });
+  // Estimated infected mosquitoes = catch x observed infection rate
+  const monthlySpeciesInfections = monthlySpeciesMosquitoes.map(n => roundCount(n * speciesInfectionRate, catchData.live));
 
   state.charts.monthly = new Chart(ctx, {
     type: 'line',
@@ -1577,7 +1608,7 @@ function renderMonthlyChart(siteData) {
       labels: siteData.months,
       datasets: [
         {
-          label: `${species} Caught`,
+          label: `${species} Caught${catchData.live ? " (avg per trap-night)" : ""}`,
           data: monthlySpeciesMosquitoes,
           borderColor: '#2e5339',
           backgroundColor: 'rgba(46, 83, 57, 0.1)',
@@ -1694,26 +1725,15 @@ function renderAnnualChart(siteData) {
   if (!selectedSpeciesData) return;
 
   // Calculate infection rate for this species
-  const speciesInfectionRate = selectedSpeciesData.positive / selectedSpeciesData.tested;
-  
-  // Scale the annual infection data to this species' actual infection rate
-  // The siteData.annualInfections represents total infections at the site
-  // We scale it proportionally to this species' contribution
-  let speciesAnnualInfections = siteData.annualInfections.map(year =>
-    Math.round(year * speciesInfectionRate)
-  );
+  const speciesInfectionRate = selectedSpeciesData.tested > 0 ? selectedSpeciesData.positive / selectedSpeciesData.tested : 0;
 
-  // Scale mosquitoes proportionally based on species prevalence
-  // Assume this species makes up a portion of the total catch proportional to its tested count
-  const totalSpeciesTested = allSpeciesForDisease.reduce((sum, s) => sum + s.tested, 0);
-  const speciesProportionOfCatch = selectedSpeciesData.tested / totalSpeciesTested;
-  const speciesAnnualMosquitoes = siteData.annualMosquitoes.map(year =>
-    Math.round(year * speciesProportionOfCatch)
-  );
-  if (siteData.isLiveAbundance) {
+  // This species' yearly catch (real NEON counts when available)
+  const catchData = speciesCatch(siteData, species, allSpeciesForDisease);
+  const speciesAnnualMosquitoes = catchData.annual;
+  let speciesAnnualInfections = catchData.live
     // Real catch: estimated infected = this species' catch x its observed positive-pool rate.
-    speciesAnnualInfections = speciesAnnualMosquitoes.map(n => Math.round(n * speciesInfectionRate));
-  }
+    ? speciesAnnualMosquitoes.map(n => roundCount(n * speciesInfectionRate, true))
+    : siteData.annualInfections.map(year => Math.round(year * speciesInfectionRate));
 
   state.charts.annual = new Chart(ctx, {
     type: 'line',
@@ -1721,7 +1741,7 @@ function renderAnnualChart(siteData) {
       labels: siteData.annualYears,
       datasets: [
         {
-          label: `${species} Caught`,
+          label: `${species} Caught${catchData.live ? " (total per year)" : ""}`,
           data: speciesAnnualMosquitoes,
           borderColor: '#2e5339',
           backgroundColor: 'rgba(46, 83, 57, 0.1)',
@@ -1769,19 +1789,14 @@ function renderTemperatureChart(siteData) {
   const selectedSpeciesData = allSpeciesForDisease.find(s => s.name === species);
   
   // Calculate infection rate for this species
-  const speciesInfectionRate = selectedSpeciesData.positive / selectedSpeciesData.tested;
+  const speciesInfectionRate = selectedSpeciesData.tested > 0 ? selectedSpeciesData.positive / selectedSpeciesData.tested : 0;
   
-  // Calculate seasonal infections for this species
-  const seasonalSpeciesInfections = siteData.seasonalMosquitoes.map(season => 
-    Math.round(season * speciesInfectionRate)
-  );
-  
-  // Scale mosquitoes to this species' proportion of catch
-  const totalSpeciesTested = allSpeciesForDisease.reduce((sum, s) => sum + s.tested, 0);
-  const speciesProportionOfCatch = selectedSpeciesData.tested / totalSpeciesTested;
-  const seasonalSpeciesMosquitoes = siteData.seasonalMosquitoes.map(season => 
-    Math.round(season * speciesProportionOfCatch)
-  );
+  // This species' seasonal catch (real NEON counts when available)
+  const catchData = speciesCatch(siteData, species, allSpeciesForDisease);
+  const seasonalSpeciesMosquitoes = catchData.seasonal;
+  const seasonalSpeciesInfections = catchData.live
+    ? seasonalSpeciesMosquitoes.map(n => roundCount(n * speciesInfectionRate, true))
+    : siteData.seasonalMosquitoes.map(season => Math.round(season * speciesInfectionRate));
 
   // Determine if we have negative temperatures
   const hasNegativeTemp = tempData.some(t => t < 0);
@@ -1826,7 +1841,7 @@ function renderTemperatureChart(siteData) {
           pointBorderColor: '#9b59b6'
         },
         {
-          label: `${species} Caught`,
+          label: `${species} Caught${catchData.live ? " (avg per trap-night)" : ""}`,
           data: seasonalSpeciesMosquitoes,
           borderColor: '#2e5339',
           backgroundColor: 'rgba(46, 83, 57, 0.2)',
