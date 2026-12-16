@@ -1,0 +1,18 @@
+{
+  "generatedAt": "2026-12-16T13:38:46.820Z",
+  "schedule": "Monthly (GitHub Action .github/workflows/refresh-data.yml)",
+  "complete": false,
+  "neon": {
+    "sitesWithAbundance": 32,
+    "sitesWithPathogenTests": 28,
+    "latestAbundanceMonth": "2026-11",
+    "latestPathogenMonth": "2022-11",
+    "siteMonthsDownloadedThisRun": 4000,
+    "apiRequestsThisRun": 13560
+  },
+  "runSeconds": 1362,
+  "warningCount": 1,
+  "warnings": [
+    "Stopped after 4000 site-months to stay within the job time limit; the next run will continue where this one left off."
+  ]
+}
