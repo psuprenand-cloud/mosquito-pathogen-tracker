@@ -414,11 +414,29 @@ function findCol(cols, patterns, exclude) {
 
 const NOT_A_VALUE = /variance|stder|stdev|expUncert|uncert|QF|QM|num|count|flag/i;
 
+// NEON marks failed quality checks with QF = 1; those readings are skipped.
+function qfColumn(cols, valueCol) {
+  const stem = valueCol.replace(/^wss/, '').replace(/(Mean|Minimum|Maximum|Total|Bulk)$/i, '').toLowerCase();
+  return cols.find(c => /QF$/.test(c) && !/QM/.test(c) && c.toLowerCase().startsWith(stem)) ||
+    cols.find(c => /^finalQF$/i.test(c)) || cols.find(c => /FinalQF$/i.test(c)) || null;
+}
+
+// Physically possible ranges; anything outside is a sensor error.
+const BOUNDS = { temp: [-60, 55], rh: [0, 100], precip: [0, 1000] };
+function boundsFor(col) {
+  if (/RH/.test(col) && !/temp/i.test(col)) return BOUNDS.rh;
+  if (/precip|bulk/i.test(col)) return BOUNDS.precip;
+  return BOUNDS.temp;
+}
+
 function dailyMean(rows, valueCol, dateCol) {
   const byDay = {};
+  const qf = rows.length ? qfColumn(Object.keys(rows[0]), valueCol) : null;
+  const [lo, hi] = boundsFor(valueCol);
   for (const r of rows) {
+    if (qf && String(r[qf]).trim() === '1') continue;
     const v = num(r[valueCol]);
-    if (v === null) continue;
+    if (v === null || v < lo || v > hi) continue;
     const day = String(r[dateCol] || '').slice(0, 10);
     (byDay[day] = byDay[day] || []).push(v);
   }
@@ -457,11 +475,13 @@ function monthPrecip(tables, month) {
     const col = findCol(cols, [/PrecipBulk$/i, /precip.*bulk/i, /bulk/i, /precip.*(total|sum)/i], NOT_A_VALUE);
     const dateCol = findCol(cols, [/startDateTime/i, /^date$/i, /date/i]);
     if (!col || !dateCol) continue;
+    const qf = qfColumn(cols, col);
     let total = 0;
     const days = new Set();
     for (const r of rows) {
+      if (qf && String(r[qf]).trim() === '1') continue;
       const v = num(r[col]);
-      if (v === null) continue;
+      if (v === null || v < 0 || v > 200) continue; // >200 mm in one interval is a sensor error
       total += v;
       days.add(String(r[dateCol]).slice(0, 10));
     }
@@ -583,6 +603,7 @@ function monthsToFetch(available, cache, version, isComplete = null) {
 function buildSiteSnapshot(abundance, pathogen, weather = {}) {
   const out = {};
   const detail = {};
+  const weatherOutliers = [];
 
   const aMonths = Object.keys(abundance).sort();
   if (aMonths.length) {
@@ -683,7 +704,25 @@ function buildSiteSnapshot(abundance, pathogen, weather = {}) {
     };
   }
 
-  // Weather: monthly normals over the last 5 complete years, plus yearly values.
+  // Weather: drop impossible values and rainfall spikes far outside the site's
+  // own record (sensor errors NEON hasn't flagged yet), then build monthly
+  // normals from the last 5 complete years.
+  {
+    const precipVals = Object.values(weather).map(e => e && e.precip).filter(v => v !== null && v !== undefined).sort((a, b) => a - b);
+    const p75 = precipVals.length ? precipVals[Math.floor(precipVals.length * 0.75)] : 0;
+    const cap = 3 * p75 + 100;
+    const clean = {};
+    for (const [m, e] of Object.entries(weather)) {
+      if (!e) continue;
+      const ok = (v, lo, hi) => (v !== null && v !== undefined && v >= lo && v <= hi ? v : null);
+      clean[m] = {
+        tMean: ok(e.tMean, -60, 55), tMin: ok(e.tMin, -70, 55), tMax: ok(e.tMax, -60, 65),
+        rh: ok(e.rh, 0, 100), precip: ok(e.precip, 0, cap)
+      };
+      if (e.precip !== null && e.precip !== undefined && clean[m].precip === null) weatherOutliers.push(`${m} rainfall ${e.precip} mm`);
+    }
+    weather = clean;
+  }
   const wMonths = Object.keys(weather).sort().filter(m => weather[m] && (weather[m].tMean !== null || weather[m].precip !== null));
   if (wMonths.length) {
     const yearsOf = key => {
@@ -692,13 +731,21 @@ function buildSiteSnapshot(abundance, pathogen, weather = {}) {
       return Object.keys(counts).filter(y => counts[y] >= 10).sort();
     };
     const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
+    const median = a => {
+      if (!a.length) return null;
+      const v = [...a].sort((x, y) => x - y), mid = Math.floor(v.length / 2);
+      return v.length % 2 ? v[mid] : (v[mid - 1] + v[mid]) / 2;
+    };
     const normals = key => {
       let years = yearsOf(key).slice(-5);
       if (!years.length) years = [...new Set(wMonths.map(m => m.slice(0, 4)))];
       return Array.from({ length: 12 }, (_, i) => {
         const vals = years.map(y => weather[`${y}-${String(i + 1).padStart(2, '0')}`])
           .filter(e => e && e[key] !== null && e[key] !== undefined).map(e => e[key]);
-        return round2(avg(vals));
+        // Rainfall: average (spikes were already removed above; a median would
+        // understate places where rain comes in a few big storms).
+        // Temperature and humidity: median.
+        return round2(key === 'precip' ? avg(vals) : median(vals));
       });
     };
     const tYears = yearsOf('tMean').slice(-5);
@@ -723,7 +770,7 @@ function buildSiteSnapshot(abundance, pathogen, weather = {}) {
     };
     detail.weather = Object.fromEntries(wMonths.map(m => [m, { tMean: weather[m].tMean, precip: weather[m].precip, rh: weather[m].rh }]));
   }
-  return { snap: out, detail };
+  return { snap: out, detail, weatherOutliers };
 }
 
 // ---------------------------------------------------------------------------
@@ -786,6 +833,7 @@ async function main() {
   let fetched = 0;
   let incomplete = false;
   const snapshotSites = {};
+  const skippedWeather = {}; // site -> months left out of the weather normals as sensor errors
   fs.mkdirSync(path.join(DATA_DIR, 'neon_sites'), { recursive: true });
 
   for (const site of allSites) {
@@ -846,7 +894,8 @@ async function main() {
     const wSet = new Set(wAvailable);
     const wUse = Object.fromEntries(Object.entries(wCache).filter(([m]) => wSet.has(m)));
 
-    const { snap, detail } = buildSiteSnapshot(aUse, pUse, wUse);
+    const { snap, detail, weatherOutliers } = buildSiteSnapshot(aUse, pUse, wUse);
+    if (weatherOutliers.length) skippedWeather[site] = weatherOutliers;
     if (snap.abundance || snap.pathogen) {
       snapshotSites[site] = snap;
       fs.writeFileSync(path.join(DATA_DIR, 'neon_sites', `${site}.json`), JSON.stringify(detail));
@@ -898,6 +947,7 @@ async function main() {
       sitesListed: Object.keys(weatherSites[p] || {}).length,
       ...(weatherStats[p] || { tried: 0, gotValue: 0 })
     }])),
+    weatherMonthsSkippedAsSensorErrors: skippedWeather,
     cdcLatestYear: cdcLatest,
     tableColumns,
     runSeconds: Math.round((Date.now() - started) / 1000),
