@@ -290,14 +290,14 @@ th {
     <button class="back-btn" onclick="showPage('siteSelection')">← Back</button>
     <h2 id="siteTitle"></h2>
     <p id="siteDetails"></p>
-    <h3>All Diseases Detected at This Site</h3>
-    <div class="table-container">
+    <h3 id="diseaseTableHeading">All Diseases Detected at This Site</h3>
+    <div class="table-container" id="diseaseTableContainer">
      <table id="diseaseComparisonTable">
       <thead>
        <tr>
         <th>Disease</th>
         <th>Mosquitoes Tested</th>
-        <th>Positive Cases</th>
+        <th>Positive Pools</th>
         <th>Infection Rate</th>
         <th>Action</th>
        </tr>
@@ -305,6 +305,7 @@ th {
       <tbody id="diseaseTableBody"></tbody>
      </table>
     </div>
+    <div id="diseaseTableNote" style="font-size: 14px; color: #444; margin-top: 0.75rem; line-height: 1.5;"></div>
    </div>
    <div id="speciesList" style="display:none;">
     <button class="back-btn" onclick="showPage('siteInfo')">← Back</button>
@@ -742,6 +743,28 @@ function speciesCatch(siteData, species, allSpeciesForDisease) {
   };
 }
 
+// Infection rate text. With real NEON data: minimum infection rate (positive
+// pools per 1,000 mosquitoes tested), the standard surveillance measure; a
+// percentage would round almost everything to 0.0%. Sample data: percent.
+function isLiveSiteData() {
+  const live = state.selectedSite && liveSite(state.selectedSite.id);
+  return !!(live && live.pathogen);
+}
+function formatRate(positive, tested) {
+  if (!(tested > 0)) return isLiveSiteData() ? '0 per 1,000' : '0.0%';
+  if (isLiveSiteData()) {
+    const r = (positive / tested) * 1000;
+    return `${r < 0.1 && r > 0 ? r.toFixed(2) : r.toFixed(1)} per 1,000`;
+  }
+  return `${((positive / tested) * 100).toFixed(1)}%`;
+}
+function rateColor(positive, tested) {
+  if (!(tested > 0)) return '#28a745';
+  const r = isLiveSiteData() ? (positive / tested) * 1000 : (positive / tested) * 100;
+  // Live: >5 per 1,000 is high, >1 elevated. Sample: >5% high, >2% elevated.
+  return r > 5 ? '#dc3545' : r > (isLiveSiteData() ? 1 : 2) ? '#ffc107' : '#28a745';
+}
+
 // Small real numbers (e.g. 0.4 mosquitoes per trap-night) must not round to 0.
 function roundCount(x, live) {
   return live ? Math.round(x * 100) / 100 : Math.round(x);
@@ -899,7 +922,8 @@ function generateSiteClimateData(site) {
   for (let i = 0; i < 12; i++) {
     // Temperature: seasonal variation
     const dayOfYear = i * 30 + 15;
-    const seasonalTemp = adjustedBaseTemp + Math.cos((dayOfYear - 80) / 365.25 * Math.PI * 2) * (profile.tempVariance / 2);
+    // Warmest around day 200 (mid-July), coldest in mid-January, as in the Northern Hemisphere.
+    const seasonalTemp = adjustedBaseTemp + Math.cos((dayOfYear - 200) / 365.25 * Math.PI * 2) * (profile.tempVariance / 2);
     monthlyTemp.push(Math.round(seasonalTemp * 10) / 10);
 
     // Rainfall: use provided pattern
@@ -1088,6 +1112,8 @@ function renderInfectionOverlay(disease, diseaseData) {
       const positive = d.species.reduce((sum, s) => sum + s.positive, 0);
       return { site, rate: tested > 0 ? (positive / tested) * 100 : 0 };
     }
+    // Snapshot loaded but NEON has no tests here: show no rate rather than a modelled one.
+    if (state.liveNeonSnapshot) return { site, rate: 0 };
 
     // Only include sites that have this disease
     if (!site.diseases.includes(disease)) {
@@ -1339,7 +1365,8 @@ function selectSite(site) {
     sourceNote = `<span style="color:#2e5339"><strong>Data:</strong> real NEON pathogen tests, ${formatMonth(live.pathogen.firstMonth)} – ${formatMonth(live.pathogen.lastMonth)}. "Positive" counts positive pools; "Tested" counts mosquitoes tested.</span>`;
   } else {
     sampleData.diseases = bundledDiseases;
-    sourceNote = '<span style="opacity:0.75"><strong>Data:</strong> illustrative sample values (no NEON pathogen test results for this site in the latest snapshot).</span>';
+    siteDiseases = [];
+    sourceNote = '<span style="opacity:0.75"><strong>Data:</strong> NEON has not published pathogen test results for this site.</span>';
   }
   if (live && live.abundance) {
     sourceNote += `<br><span style="color:#2e5339"><strong>Mosquito counts:</strong> real NEON CO₂-trap data through ${formatMonth(live.abundance.lastMonth)}.</span>`;
@@ -1357,6 +1384,42 @@ function selectSite(site) {
   // Build disease comparison table with ALL diseases at this site
   const tbody = document.getElementById('diseaseTableBody');
   tbody.innerHTML = '';
+  const note = document.getElementById('diseaseTableNote');
+  const tableBox = document.getElementById('diseaseTableContainer');
+  const heading = document.getElementById('diseaseTableHeading');
+  note.innerHTML = '';
+
+  if (!siteDiseases.length) {
+    // No pathogen testing here: say so, and show the real mosquito catch if NEON traps here.
+    tableBox.style.display = 'none';
+    heading.textContent = 'Pathogen Testing';
+    let html = '<p>NEON has not published mosquito pathogen test results for this site, so there are no disease numbers to show.</p>';
+    if (live && live.abundance && live.abundance.topSpecies.length) {
+      html += `<h3 style="margin-top:1rem">Mosquitoes Caught at This Site (${formatMonth(live.abundance.firstMonth)} – ${formatMonth(live.abundance.lastMonth)})</h3>
+        <div class="table-container"><table><thead><tr><th>Species</th><th>Mosquitoes caught (estimated)</th></tr></thead><tbody>` +
+        live.abundance.topSpecies.map(sp => `<tr><td><em>${sp.name}</em></td><td>${sp.count.toLocaleString()}</td></tr>`).join('') +
+        '</tbody></table></div>';
+    } else {
+      html += '<p>NEON has no mosquito trapping data for this site either.</p>';
+    }
+    note.innerHTML = html;
+    showPage('siteInfo');
+    return;
+  }
+  tableBox.style.display = '';
+  heading.textContent = 'All Diseases Detected at This Site';
+
+  // Virus-group screens first, then follow-up tests for specific viruses.
+  const isScreen = d => /screen|viridae$/i.test(d);
+  siteDiseases = siteDiseases.filter(isScreen).concat(siteDiseases.filter(d => !isScreen(d)));
+  state.selectedSiteDiseases = siteDiseases;
+  if (live && live.pathogen) {
+    const hasScreens = siteDiseases.some(isScreen);
+    const hasFollowUps = siteDiseases.some(d => !isScreen(d));
+    note.innerHTML =
+      (hasScreens ? '<strong>Virus-group screens:</strong> NEON tests every mosquito pool for all three virus groups, so <em>Mosquitoes Tested</em> is the same on these rows. Compare the <em>Positive</em> column. ' : '') +
+      (hasFollowUps ? '<br><strong>Follow-up tests:</strong> pools that screened positive were tested again for specific viruses. These rows cover only that smaller group of pools, so their infection rates run higher than the screens\' rates and aren\'t comparable with them.' : '');
+  }
 
   siteDiseases.forEach(disease => {
     const diseaseData = sampleData.diseases[disease];
@@ -1373,11 +1436,14 @@ function selectSite(site) {
     const infectionRate = totalTested > 0 ? ((totalPositive / totalTested) * 100).toFixed(1) : 0;
 
     const row = document.createElement('tr');
+    const tag = live && live.pathogen
+      ? `<br><span style="font-size:12px; font-weight:normal; color:#666">${isScreen(disease) ? 'virus-group screen' : 'follow-up test'}</span>`
+      : '';
     row.innerHTML = `
-      <td><strong>${disease}</strong></td>
+      <td><strong>${disease}</strong>${tag}</td>
       <td>${totalTested.toLocaleString()}</td>
       <td>${totalPositive}</td>
-      <td><span style="font-weight: bold; color: ${infectionRate > 5 ? '#dc3545' : infectionRate > 2 ? '#ffc107' : '#28a745'}">${infectionRate}%</span></td>
+      <td><span style="font-weight: bold; color: ${rateColor(totalPositive, totalTested)}">${formatRate(totalPositive, totalTested)}</span></td>
       <td><button onclick="selectDiseaseForSite('${disease}')" style="padding: 0.7rem 1.2rem; font-size: 15px; font-weight: 600; background: #2e5339; color: white; border-radius: 6px; border: none; cursor: pointer; transition: all 0.2s ease;">View Species</button></td>
     `;
     const button = row.querySelector('button');
@@ -1414,9 +1480,9 @@ function selectDisease(diseaseName) {
     const row = document.createElement('tr');
     row.innerHTML = `
       <td><em style="color: #2e5339; font-size: 17px; font-weight: 600;">${s.name}</em></td>
-      <td>${s.tested}</td>
+      <td>${s.tested.toLocaleString()}</td>
       <td>${s.positive}</td>
-      <td>${rate}%</td>
+      <td>${formatRate(s.positive, s.tested)}</td>
     `;
     row.style.cursor = 'pointer';
     row.style.transition = 'all 0.2s ease';
@@ -1462,15 +1528,8 @@ function populateSummaryPanel() {
   const infectionRate = ((species.positive / species.tested) * 100).toFixed(1);
   
   // Risk level based on infection rate
-  let riskLevel = "Low";
-  let riskColor = "#28a745";
-  if (infectionRate > 5) {
-    riskLevel = "High";
-    riskColor = "#dc3545";
-  } else if (infectionRate > 2) {
-    riskLevel = "Medium";
-    riskColor = "#ffc107";
-  }
+  const riskColor = rateColor(species.positive, species.tested);
+  const riskLevel = riskColor === '#dc3545' ? 'High' : riskColor === '#ffc107' ? 'Medium' : 'Low';
   
   document.getElementById('riskLevel').textContent = riskLevel;
   document.getElementById('riskLevel').style.color = riskColor;
@@ -1496,7 +1555,7 @@ function populateSummaryPanel() {
   document.getElementById('affectedSites').textContent = affectedSites;
 
   // Average infection rate
-  document.getElementById('avgInfectionRate').textContent = infectionRate + '%';
+  document.getElementById('avgInfectionRate').textContent = formatRate(species.positive, species.tested);
 
   // Total mosquitoes tested
   document.getElementById('totalTested').textContent = species.tested.toLocaleString();
