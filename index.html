@@ -328,7 +328,7 @@ th {
    </div>
    <div id="dashboard" style="display:none;">
     <div class="button-group">
-     <button class="back-btn" onclick="showPage('speciesList')">← Back</button> <button class="home-btn" onclick="showPage('siteSelection')">🏠 Start Over</button>
+     <button class="back-btn" onclick="showPage(state.speciesOnly ? 'siteInfo' : 'speciesList')">← Back</button> <button class="home-btn" onclick="showPage('siteSelection')">🏠 Start Over</button>
     </div>
     <h2 id="dashboardTitle"></h2>
     <p id="dashboardSummary"></p>
@@ -1780,6 +1780,7 @@ function selectDisease(diseaseName) {
 
 function selectSpecies(speciesName) {
   state.selectedSpecies = speciesName;
+  setSpeciesOnlyMode(false);
   document.getElementById('dashboardTitle').textContent = `${speciesName} - ${state.selectedDisease} Analysis`;
   document.getElementById('dashboardSummary').textContent = `Detailed climate, hydrology, and infection trend analysis for ${speciesName} carrying ${state.selectedDisease} at ${state.selectedSite.name}.`;
 
@@ -1791,6 +1792,139 @@ function selectSpecies(speciesName) {
   setTimeout(() => {
     updateDashboardMapForDisease();
   }, 100);
+}
+
+// ---------------------------------------------------------------------------
+// Species-only dashboard: any species caught at a site, including ones NEON
+// never tested for viruses. Shows the real catch and weather data; the
+// infection lines, CDC chart and infection map are hidden.
+// ---------------------------------------------------------------------------
+const SPECIES_ONLY = 'Mosquito catch (no virus testing)';
+const SUMMARY_LABELS = {}; // original labels, restored when leaving species-only mode
+
+function setSpeciesOnlyMode(on) {
+  state.speciesOnly = on;
+  const cards = { riskLevel: 'Known Carrier Of', affectedSites: 'NEON Sites Where Found', avgInfectionRate: 'Share of Catch Here:', totalTested: 'Caught Here (est.):', hotspot: 'Most Abundant At:' };
+  for (const [id, text] of Object.entries(cards)) {
+    const el = document.getElementById(id);
+    const lab = el && (el.closest('.summary-card') ? el.closest('.summary-card').querySelector('.summary-label') : el.parentElement.querySelector('.stat-label'));
+    if (!lab) continue;
+    if (!(id in SUMMARY_LABELS)) SUMMARY_LABELS[id] = lab.textContent;
+    lab.textContent = on ? text : SUMMARY_LABELS[id];
+  }
+  const cdcBox = document.getElementById('chartCDC').closest('.chart-container');
+  if (cdcBox) cdcBox.style.display = on ? 'none' : '';
+  const infBtn = document.getElementById('btn-infection');
+  if (infBtn) infBtn.style.display = on ? 'none' : '';
+}
+
+// Open the dashboard for one species at the selected site. Species with NEON
+// test results here open in the usual disease view; others in species-only mode.
+function openSpeciesFromSite(name) {
+  const live = liveSite(state.selectedSite.id);
+  const diseases = (live && live.pathogen && live.pathogen.diseases) || {};
+  const testedIn = Object.keys(diseases).filter(d => diseases[d].species.some(s => s.name === name));
+  if (testedIn.length) {
+    // Prefer a disease with positive pools for this species, else the first screen.
+    const pos = testedIn.find(d => diseases[d].species.some(s => s.name === name && s.positive > 0));
+    const screen = testedIn.find(d => /^Flavivirus/i.test(d)) || testedIn.find(d => /screen/i.test(d));
+    state.selectedDisease = pos || screen || testedIn[0];
+    selectSpecies(name);
+    return;
+  }
+  const caught = (live && live.abundance && (live.abundance.allSpecies || live.abundance.topSpecies)) || [];
+  sampleData.diseases = Object.assign({}, sampleData.diseases, {
+    [SPECIES_ONLY]: { species: caught.map(sp => ({ name: sp.name, tested: 0, positive: 0, pools: 0 })) }
+  });
+  state.selectedDisease = SPECIES_ONLY;
+  state.selectedSpecies = name;
+  setSpeciesOnlyMode(true);
+  state.mapOverlayMode = 'mosquitoes';
+  document.getElementById('dashboardTitle').textContent = `${name} at ${state.selectedSite.name}`;
+  document.getElementById('dashboardSummary').textContent = `NEON did not test ${name} for viruses at this site, so this page shows its real trap catch, season, population trends and links with weather.`;
+  populateSummaryPanel();
+  renderCharts();
+  showPage('dashboard');
+  setTimeout(() => {
+    updateDashboardMapForDisease();
+    if (typeof switchMapOverlay === 'function') switchMapOverlay('mosquitoes');
+  }, 100);
+}
+
+function populateSpeciesOnlySummary(live) {
+  const name = state.selectedSpecies;
+  const a = live && live.abundance;
+  const set = (id, text, color) => { const el = document.getElementById(id); el.textContent = text; el.style.color = color || ''; };
+  const roles = vectorRoles(name);
+  set('riskLevel', roles.length ? roles.map(([d, r]) => `${SHORT_DISEASE[d] || d}${r === 'main' ? '' : ' (secondary)'}`).join(', ') : 'Not a known carrier', roles.some(r => r[1] === 'main') ? '#a12626' : '#555');
+  document.getElementById('riskLevel').style.fontSize = roles.length > 1 ? '16px' : '';
+
+  const tr = a && a.speciesAnnual && a.speciesAnnual[name]
+    ? trendSummary(a, y => a.speciesAnnual[name][y] || 0)
+    : { text: 'Not enough years', color: '#666' };
+  set('trendArrow', tr.text, tr.color);
+
+  const monthly = a && a.speciesMonthlyMeanPerTrapNight && a.speciesMonthlyMeanPerTrapNight[name];
+  const pr = monthly ? peakRange(monthly) : null;
+  set('peakSeason', pr ? (pr.start === pr.end ? MONTHS_SHORT[pr.start] : `${MONTHS_SHORT[pr.start]} - ${MONTHS_SHORT[pr.end]}`) : 'No catch data');
+
+  // Across NEON: sites where it was caught, and where it is most abundant per trap-night.
+  const snapSites = (state.liveNeonSnapshot && state.liveNeonSnapshot.sites) || {};
+  let found = 0, best = null;
+  for (const [code, sd] of Object.entries(snapSites)) {
+    const ab = sd.abundance;
+    const yearly = ab && ab.speciesAnnual && ab.speciesAnnual[name];
+    if (!yearly) continue;
+    found++;
+    let n = 0, traps = 0;
+    for (const [y, c] of Object.entries(yearly)) { n += c; traps += (ab.annual[y] ? ab.annual[y].trapEvents : 0); }
+    const r = traps ? n / traps : 0;
+    if (!best || r > best.r) best = { code, r };
+  }
+  set('affectedSites', `${found} of ${Object.keys(snapSites).length}`);
+  set('hotspot', best ? `${siteLabel(best.code)}: ${best.r.toFixed(1)} per trap-night` : '—');
+
+  const list = (a && (a.allSpecies || a.topSpecies)) || [];
+  const me = list.find(sp => sp.name === name);
+  const total = list.reduce((x, y) => x + y.count, 0);
+  set('avgInfectionRate', me && total ? `${(me.count / total * 100).toFixed(1)}%` : '—');
+  set('totalTested', me ? me.count.toLocaleString() : '—');
+
+  const w = live && live.weather && live.weather.monthly;
+  if (w && pr) {
+    const months = []; for (let i = pr.start; i <= pr.end; i++) months.push(i);
+    const avgOf = arr => { const v = months.map(i => arr[i]).filter(x => x !== null && x !== undefined); return v.length ? v.reduce((x, y) => x + y, 0) / v.length : null; };
+    const t = avgOf(w.tMean), p2 = avgOf(w.precip), h = avgOf(w.rh);
+    const parts = [];
+    if (t !== null) parts.push(state.isCelsius ? `${t.toFixed(1)}°C` : `${(t * 9 / 5 + 32).toFixed(1)}°F`);
+    if (p2 !== null) parts.push(`${Math.round(p2)} mm rain/month`);
+    if (h !== null) parts.push(`${Math.round(h)}% humidity`);
+    set('climateCorr', parts.join(', ') || 'No weather data');
+  } else set('climateCorr', 'No NEON weather data');
+
+  const alertDiv = document.getElementById('relatedSpeciesAlert');
+  if (roles.length) {
+    document.getElementById('relatedSpeciesText').textContent = `${name} is a known carrier of ${roles.map(([d]) => d).join(', ')}, but NEON did not test it for viruses at this site.`;
+    alertDiv.style.display = 'block';
+  } else alertDiv.style.display = 'none';
+}
+
+// Trend text: catch per trap-night, last 3 sampled years vs the 3 before.
+// counts(y) = number caught that year. Rare species get no percentage.
+function trendSummary(a, counts) {
+  const years = Object.keys(a.annual).filter(y => a.annual[y].trapEvents > 0).sort();
+  if (years.length < 6) return { text: 'Not enough years', color: '#666' };
+  const six = years.slice(-6);
+  if (six.reduce((s, y) => s + counts(y), 0) < 50) return { text: 'Too few caught to tell', color: '#666' };
+  const avg = v => v.reduce((x, y) => x + y, 0) / v.length;
+  const rate = y => counts(y) / a.annual[y].trapEvents;
+  const recent = avg(six.slice(3).map(rate)), before = avg(six.slice(0, 3).map(rate));
+  if (before === 0) return recent > 0 ? { text: '↑ New in recent years', color: '#dc3545' } : { text: '→ None caught', color: '#555' };
+  const ratio = recent / before, pct = Math.round((ratio - 1) * 100);
+  if (ratio >= 3) return { text: `↑ Rising (${ratio.toFixed(0)}× more)`, color: '#dc3545' };
+  if (pct >= 10) return { text: `↑ Rising (+${pct}%)`, color: '#dc3545' };
+  if (pct <= -10) return { text: `↓ Declining (${pct}%)`, color: '#28a745' };
+  return { text: `→ Stable (${pct >= 0 ? '+' : ''}${pct}%)`, color: '#555' };
 }
 
 // Month index range around the peak where catch is at least half the peak.
@@ -1882,9 +2016,9 @@ function renderSiteSpecies(site, live) {
       : (unidentified ? '<span style="color:#888">not tested (not identified to species)</span>' : '<span style="color:#888">not tested by NEON</span>');
     const share = total ? (sp.count / total * 100) : 0;
     const years = sp.firstYear ? (sp.firstYear === sp.lastYear ? `${sp.firstYear}` : `${sp.firstYear}–${sp.lastYear}`) : '';
-    return `<tr><td><em>${escapeHtml(sp.name)}</em>${unidentified ? '<br><span style="font-size:12px;color:#666">identified to genus/family only</span>' : ''}</td>
+    return `<tr data-sp="${escapeHtml(sp.name)}" tabindex="0" style="cursor:pointer;" title="Show ${escapeHtml(sp.name)} data"><td><em>${escapeHtml(sp.name)}</em>${unidentified ? '<br><span style="font-size:12px;color:#666">identified to genus/family only</span>' : ''}</td>
       <td>${sp.count.toLocaleString()}</td><td>${share >= 0.1 ? share.toFixed(1) : '<0.1'}%</td><td>${years}${sp.months ? `<br><span style="font-size:12px;color:#666">${sp.months} month(s)</span>` : ''}</td>
-      <td>${test}</td><td>${vec}</td></tr>`;
+      <td>${test}</td><td>${vec}</td><td><button type="button" class="view-btn" style="white-space:nowrap;">View data</button></td></tr>`;
   }).join('');
 
   // Groups caught here that NEON never tested.
@@ -1900,15 +2034,22 @@ function renderSiteSpecies(site, live) {
   const untestedVectors = vectorsHere.filter(sp => !testing[sp.name]);
 
   box.innerHTML = `<h3>All Mosquito Species Caught Here (${list.length})</h3>
-    <p style="font-size:14px; color:#444; margin:0.25rem 0 0.75rem">Every mosquito NEON identified at this site${a.firstMonth ? `, ${formatMonth(a.firstMonth)} – ${formatMonth(a.lastMonth)}` : ''}. ${live.pathogen ? `${testedCount} of these were tested for viruses.` : 'None were tested for viruses here.'} ${vectorsHere.length ? `${vectorsHere.length} are known disease carriers (red = main carrier).` : ''}</p>
+    <p style="font-size:14px; color:#444; margin:0.25rem 0 0.75rem"><strong>Click any species to see its data.</strong> Every mosquito NEON identified at this site${a.firstMonth ? `, ${formatMonth(a.firstMonth)} – ${formatMonth(a.lastMonth)}` : ''}. ${live.pathogen ? `${testedCount} of these were tested for viruses.` : 'None were tested for viruses here.'} ${vectorsHere.length ? `${vectorsHere.length} are known disease carriers (red = main carrier).` : ''}</p>
     <div class="table-container" style="max-height: 520px; overflow-y: auto;"><table>
-      <thead><tr><th>Species</th><th>Caught (est.)</th><th>Share</th><th>Years found</th><th>NEON virus testing</th><th>Known carrier of</th></tr></thead>
+      <thead><tr><th>Species</th><th>Caught (est.)</th><th>Share</th><th>Years found</th><th>NEON virus testing</th><th>Known carrier of</th><th></th></tr></thead>
       <tbody>${rows}</tbody></table></div>
     <p style="font-size:14px; color:#444; margin-top:0.75rem; line-height:1.5">
       ${untested.length ? `<strong>Not tested by NEON:</strong> ${untested.map(([g, n]) => `<em>${escapeHtml(g)}</em> (${n.toLocaleString()} caught)`).join(', ')}. NEON tests pools of selected species only, mainly <em>Culex</em>, <em>Aedes</em>, <em>Coquillettidia</em> and <em>Culiseta</em>, and does not test <em>Anopheles</em> or most <em>Psorophora</em>.` : ''}
       ${untestedVectors.length ? `<br><strong>Known carriers caught here but not tested:</strong> ${untestedVectors.map(sp => `<em>${escapeHtml(sp.name)}</em>`).join(', ')}.` : ''}
       <br><span style="color:#666">“Known carrier of” follows CDC surveillance guidelines and published vector studies; it is not a complete list. “Secondary” means a bridge, local or suspected carrier.</span>
     </p>`;
+  box.querySelectorAll('tr[data-sp]').forEach(tr => {
+    const go = () => openSpeciesFromSite(tr.dataset.sp);
+    tr.addEventListener('click', go);
+    tr.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
+    tr.addEventListener('mouseover', () => { tr.style.backgroundColor = '#d6e8d8'; });
+    tr.addEventListener('mouseout', () => { tr.style.backgroundColor = ''; });
+  });
 }
 
 // NEON mosquito sites that are not on the dashboard map.
@@ -1928,22 +2069,12 @@ function populateLiveSummary(live, speciesData) {
   set('riskLevel', riskColor === '#dc3545' ? 'High' : riskColor === '#ffc107' ? 'Medium' : 'Low', riskColor);
 
   // Trend: catch per trap-night, last 3 sampled years vs the 3 before.
-  let trendText = 'Not enough years', trendColor = '#666';
+  let tr = { text: 'Not enough years', color: '#666' };
   if (a) {
     const byYear = (a.speciesAnnual && a.speciesAnnual[spName]) || null;
-    const years = Object.keys(a.annual).filter(y => a.annual[y].trapEvents > 0).sort();
-    const rate = y => (byYear ? (byYear[y] || 0) : a.annual[y].mosquitoes) / a.annual[y].trapEvents;
-    if (years.length >= 6) {
-      const recent = years.slice(-3).map(rate), before = years.slice(-6, -3).map(rate);
-      const avg = v => v.reduce((x, y) => x + y, 0) / v.length;
-      const change = avg(before) > 0 ? (avg(recent) - avg(before)) / avg(before) : 0;
-      const pct = Math.round(change * 100);
-      if (pct >= 10) { trendText = `↑ Rising (+${pct}%)`; trendColor = '#dc3545'; }
-      else if (pct <= -10) { trendText = `↓ Declining (${pct}%)`; trendColor = '#28a745'; }
-      else { trendText = `→ Stable (${pct >= 0 ? '+' : ''}${pct}%)`; trendColor = '#555'; }
-    }
+    tr = trendSummary(a, y => (byYear ? (byYear[y] || 0) : a.annual[y].mosquitoes));
   }
-  set('trendArrow', trendText, trendColor);
+  set('trendArrow', tr.text, tr.color);
 
   // Peak season from the real monthly catch of this species (or all species).
   const monthly = a && ((a.speciesMonthlyMeanPerTrapNight && a.speciesMonthlyMeanPerTrapNight[spName]) || a.monthlyMeanPerTrapNight);
@@ -2006,6 +2137,8 @@ function populateLiveSummary(live, speciesData) {
 
 function populateSummaryPanel() {
   const liveForSite = state.selectedSite && liveSite(state.selectedSite.id);
+  if (state.speciesOnly) { populateSpeciesOnlySummary(liveForSite); return; }
+  document.getElementById('riskLevel').style.fontSize = '';
   if (liveForSite && liveForSite.pathogen) {
     const sp = sampleData.diseases[state.selectedDisease].species.find(s => s.name === state.selectedSpecies);
     if (sp) { populateLiveSummary(liveForSite, sp); return; }
@@ -2099,6 +2232,17 @@ function populateSummaryPanel() {
   }
 }
 
+// In species-only mode there are no test results, so drop the infection lines.
+function hideInfectionSeries() {
+  for (const [key, axis] of [['monthly', 'y-infections'], ['annual', 'y1']]) {
+    const ch = state.charts[key];
+    if (!ch) continue;
+    ch.data.datasets = ch.data.datasets.filter(d => d.yAxisID !== axis);
+    if (ch.options.scales[axis]) ch.options.scales[axis].display = false;
+    ch.update();
+  }
+}
+
 function renderCharts() {
   // Get site-specific data
   const siteData = generateSiteClimateData(state.selectedSite);
@@ -2107,6 +2251,7 @@ function renderCharts() {
   renderMonthlyChart(siteData);
   // Annual trends
   renderAnnualChart(siteData);
+  if (state.speciesOnly) hideInfectionSeries();
   // Season calendar (real NEON catch, month by month)
   renderSeasonCalendar();
   // Population trends by genus (10-year window) and weather correlations
@@ -2124,6 +2269,7 @@ function renderCharts() {
   document.getElementById('tempToggle').onchange = () => {
     state.isCelsius = !state.isCelsius;
     renderMonthlyChart(siteData);
+    if (state.speciesOnly) hideInfectionSeries();
     renderProjectionChart(siteData);
     renderSiteClimateText(siteData);
   };
@@ -2651,7 +2797,9 @@ function renderChartNotes(siteData) {
     parts.push('Weather: estimated from ecosystem type and latitude (no NEON weather data for this site).');
   }
   document.getElementById('monthlyNote').textContent = parts.join(' ');
-  document.getElementById('annualNote').textContent = siteData.isLiveAbundance
+  document.getElementById('annualNote').textContent = state.speciesOnly
+    ? `Total ${state.selectedSpecies} caught each year in NEON traps (estimated from NEON's weighed subsamples). Trapping effort varies from year to year; the population trends chart below adjusts for it.`
+    : siteData.isLiveAbundance
     ? 'Total mosquitoes caught each year in NEON traps (estimated from NEON\'s weighed subsamples), and the estimated number infected (catch × this species\' observed infection rate). Trapping effort varies from year to year.'
     : 'Modelled estimate (no NEON trapping data for this site).';
 }
