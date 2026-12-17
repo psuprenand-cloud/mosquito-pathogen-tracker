@@ -3232,16 +3232,20 @@ function renderProjectionChart(siteData) {
     options: {
       responsive: true,
       interaction: { mode: 'index', intersect: false },
+      layout: { padding: { top: 8 } },
+      plugins: { legend: { labels: { padding: 16 } } },
       scales: {
         x: { ticks: { color: '#000000', font: { size: 16, weight: 'bold' } } },
         y: {
-          type: 'linear', position: 'left', min: 0, max: 12,
+          // Headroom above 12 so a full-year season isn't drawn on the top edge.
+          type: 'linear', position: 'left', min: 0, max: 13,
           title: { display: true, text: 'Months per year', font: { size: 15, weight: 'bold' } },
-          ticks: { color: '#000000', stepSize: 2, font: { size: 14, weight: 'bold' } }
+          ticks: { color: '#000000', stepSize: 2, font: { size: 14, weight: 'bold' }, callback: v => (v > 12 ? '' : v) }
         },
         y2: {
           type: 'linear', position: 'right', grid: { drawOnChartArea: false }, display: tr0 > 0,
-          suggestedMin: 50, suggestedMax: 150,
+          suggestedMin: Math.min(50, ...transmissionIndex.filter(Number.isFinite)) - 5,
+          suggestedMax: Math.max(150, ...transmissionIndex.filter(Number.isFinite)) + 10,
           title: { display: true, text: 'Transmission potential (today = 100)', font: { size: 15, weight: 'bold' } },
           ticks: { color: '#7a1f1f', font: { size: 14, weight: 'bold' } }
         }
@@ -3255,7 +3259,8 @@ function renderProjectionChart(siteData) {
   const parts = [];
   const dT = 30 * WARMING_PER_YEAR;
   const T = v => (state.isCelsius ? `${v.toFixed(1)}°C` : `${(v * 9 / 5 + 32).toFixed(1)}°F`);
-  parts.push(`<strong>By ${years[years.length - 1]}</strong> (+${dT.toFixed(1)}°C; yearly average ${T(temps[0])} → ${T(temps[temps.length - 1])}): the mosquito-active season goes from ${mosquitoMonths[0]} to ${mosquitoMonths[mosquitoMonths.length - 1]} months a year, and the virus-transmission season from ${transmissionMonths[0]} to ${transmissionMonths[transmissionMonths.length - 1]}.`);
+  const change = (a, b, what) => (a === b ? `${what} stays at ${a} months a year` : `${what} goes from ${a} to ${b} months a year`);
+  parts.push(`<strong>By ${years[years.length - 1]}</strong> (+${dT.toFixed(1)}°C; yearly average ${T(temps[0])} → ${T(temps[temps.length - 1])}): ${change(mosquitoMonths[0], mosquitoMonths[mosquitoMonths.length - 1], 'the mosquito-active season')}, and ${change(transmissionMonths[0], transmissionMonths[transmissionMonths.length - 1], 'the virus-transmission season')}.`);
   if (catchChange !== null) {
     parts.push(todayCatch !== null
       ? `<strong>Mosquito numbers:</strong> about ${todayCatch.toFixed(1)} per trap-night today (NEON, last 3 years), projected ${pct(catchChange)} to about ${(todayCatch * (1 + catchChange)).toFixed(1)}${catchChange >= 0.005 ? ' as more of the year becomes favourable' : catchChange <= -0.005 ? ', because summer temperatures move past what mosquitoes do best in' : ''}.`
