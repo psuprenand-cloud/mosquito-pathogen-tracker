@@ -629,12 +629,10 @@ function buildSiteSnapshot(abundance, pathogen, weather = {}) {
         sy[y] = (sy[y] || 0) + n;
       }
     }
-    // Keep per-species detail for the species the page can show (any species
-    // that was pathogen-tested here, plus the 30 most-caught).
-    const keep = new Set(Object.entries(speciesTotals).sort((a, b) => b[1] - a[1]).slice(0, 30).map(x => x[0]));
-    for (const e of Object.values(pathogen)) {
-      for (const bySp of Object.values(e.byDisease || {})) for (const sp of Object.keys(bySp)) if (speciesTotals[sp]) keep.add(sp);
-    }
+    // Keep per-species detail for every species caught at this site.
+    const keep = new Set(Object.keys(speciesTotals).filter(sp => speciesTotals[sp] > 0));
+    const speciesMonths = {};
+    for (const m of aMonths) for (const [sp, n] of Object.entries(abundance[m].species || {})) if (n > 0) (speciesMonths[sp] = speciesMonths[sp] || []).push(m);
     const round1 = x => Math.round(x * 100) / 100;
     out.abundance = {
       // Mean mosquitoes caught per trap-night in each calendar month, across all years.
@@ -642,6 +640,13 @@ function buildSiteSnapshot(abundance, pathogen, weather = {}) {
       annual,
       topSpecies: Object.entries(speciesTotals).sort((a, b) => b[1] - a[1]).slice(0, 15)
         .map(([name, count]) => ({ name, count })),
+      // Every taxon NEON identified here: estimated number caught, number of
+      // months it was found in, and the first and last year it was found.
+      allSpecies: Object.entries(speciesTotals).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1])
+        .map(([name, count]) => {
+          const ms = speciesMonths[name] || [];
+          return { name, count, months: ms.length, firstYear: ms.length ? +ms[0].slice(0, 4) : null, lastYear: ms.length ? +ms[ms.length - 1].slice(0, 4) : null };
+        }),
       // Per species: mean caught per trap-night in each calendar month, and total caught per year.
       speciesMonthlyMeanPerTrapNight: Object.fromEntries([...keep].map(sp =>
         [sp, speciesByMonth[sp].map((n, i) => perMonthTraps[i] ? round1(n / perMonthTraps[i]) : 0)])),
