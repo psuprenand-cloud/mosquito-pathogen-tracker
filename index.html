@@ -306,6 +306,7 @@ th {
      </table>
     </div>
     <div id="diseaseTableNote" style="font-size: 14px; color: #444; margin-top: 0.75rem; line-height: 1.5;"></div>
+    <div id="siteSpeciesSection" style="margin-top: 1.5rem;"></div>
    </div>
    <div id="speciesList" style="display:none;">
     <button class="back-btn" onclick="showPage('siteInfo')">← Back</button>
@@ -315,14 +316,15 @@ th {
       <thead>
        <tr>
         <th>Species</th>
-        <th>Tested</th>
-        <th>Positive</th>
+        <th>Mosquitoes Tested</th>
+        <th>Positive Pools</th>
         <th>Infection Rate</th>
        </tr>
       </thead>
       <tbody></tbody>
      </table>
     </div>
+    <div id="speciesListNote" style="font-size: 14px; color: #444; margin-top: 0.75rem; line-height: 1.5;"></div>
    </div>
    <div id="dashboard" style="display:none;">
     <div class="button-group">
@@ -1635,15 +1637,9 @@ function selectSite(site) {
     tableBox.style.display = 'none';
     heading.textContent = 'Pathogen Testing';
     let html = '<p>NEON has not published mosquito pathogen test results for this site, so there are no disease numbers to show.</p>';
-    if (live && live.abundance && live.abundance.topSpecies.length) {
-      html += `<h3 style="margin-top:1rem">Mosquitoes Caught at This Site (${formatMonth(live.abundance.firstMonth)} – ${formatMonth(live.abundance.lastMonth)})</h3>
-        <div class="table-container"><table><thead><tr><th>Species</th><th>Mosquitoes caught (estimated)</th></tr></thead><tbody>` +
-        live.abundance.topSpecies.map(sp => `<tr><td><em>${sp.name}</em></td><td>${sp.count.toLocaleString()}</td></tr>`).join('') +
-        '</tbody></table></div>';
-    } else {
-      html += '<p>NEON has no mosquito trapping data for this site either.</p>';
-    }
+    if (!(live && live.abundance)) html += '<p>NEON has no mosquito trapping data for this site either.</p>';
     note.innerHTML = html;
+    renderSiteSpecies(site, live);
     showPage('siteInfo');
     return;
   }
@@ -1651,16 +1647,22 @@ function selectSite(site) {
   heading.textContent = 'All Diseases Detected at This Site';
 
   // Virus-group screens first, then follow-up tests for specific viruses.
+  // Follow-up tests that found nothing are grouped into one line below the table.
   const isScreen = d => /screen|viridae$/i.test(d);
-  siteDiseases = siteDiseases.filter(isScreen).concat(siteDiseases.filter(d => !isScreen(d)));
+  const positivesOf = d => (live && live.pathogen && live.pathogen.diseases[d] ? live.pathogen.diseases[d].species.reduce((x, y) => x + y.positive, 0) : 1);
+  const negativeFollowUps = live && live.pathogen ? siteDiseases.filter(d => !isScreen(d) && positivesOf(d) === 0) : [];
+  siteDiseases = siteDiseases.filter(isScreen).concat(siteDiseases.filter(d => !isScreen(d) && !negativeFollowUps.includes(d)));
   state.selectedSiteDiseases = siteDiseases;
   if (live && live.pathogen) {
     const hasScreens = siteDiseases.some(isScreen);
     const hasFollowUps = siteDiseases.some(d => !isScreen(d));
     note.innerHTML =
       (hasScreens ? '<strong>Virus-group screens:</strong> NEON tests every mosquito pool for all three virus groups, so <em>Mosquitoes Tested</em> is the same on these rows. Compare the <em>Positive</em> column. ' : '') +
-      (hasFollowUps ? '<br><strong>Follow-up tests:</strong> pools that screened positive were tested again for specific viruses. These rows cover only that smaller group of pools, so their infection rates run higher than the screens\' rates and aren\'t comparable with them.' : '');
+      (hasFollowUps ? '<br><strong>Follow-up tests:</strong> pools that screened positive were tested again for specific viruses. These rows cover only that smaller group of pools, so their infection rates run higher than the screens\' rates and aren\'t comparable with them.' : '') +
+      (negativeFollowUps.length ? `<br><strong>Ruled out by follow-up tests</strong> (tested, no positive pools): ${negativeFollowUps.map(escapeHtml).join(', ')}.` : '') +
+      '<br><span style="color:#666">Most rows show few or no positives because infected mosquitoes are rare: across all NEON sites, fewer than 4 in every 1,000 pools tested positive in the virus screens.</span>';
   }
+  renderSiteSpecies(site, live);
 
   siteDiseases.forEach(disease => {
     const diseaseData = sampleData.diseases[disease];
@@ -1741,6 +1743,18 @@ function selectDisease(diseaseName) {
     tbody.appendChild(row);
   });
 
+  // Known carriers of this disease caught at the site but not in the test results.
+  const noteEl = document.getElementById('speciesListNote');
+  const liveHere = state.selectedSite && liveSite(state.selectedSite.id);
+  const caughtHere = (liveHere && liveHere.abundance && (liveHere.abundance.allSpecies || liveHere.abundance.topSpecies)) || [];
+  const testedNames = new Set(species.map(s => s.name));
+  const missing = caughtHere.filter(sp => !testedNames.has(sp.name) && vectorRoles(sp.name).some(([d]) => d === diseaseName));
+  noteEl.innerHTML = liveHere && liveHere.pathogen
+    ? `These are the species NEON tested for ${escapeHtml(diseaseName)} at this site.` +
+      (missing.length ? ` <strong>Known carriers of ${escapeHtml(diseaseName)} caught here but not tested:</strong> ${missing.map(sp => `<em>${escapeHtml(sp.name)}</em> (${sp.count.toLocaleString()} caught)`).join(', ')}.` : '') +
+      ' The site page lists every species caught.'
+    : '';
+
   showPage('speciesList');
 }
 
@@ -1770,6 +1784,112 @@ function peakRange(monthly) {
   return { start: a, end: b, peak: p };
 }
 const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+// Mosquito species that carry diseases in the United States, from CDC
+// surveillance guidelines and published vector studies (see the page footer
+// note). "main" = principal vector; "secondary" = bridge, local or suspected
+// vector. Not exhaustive. Matched to NEON names by prefix, so
+// "Aedes canadensis canadensis" matches "Aedes canadensis".
+const VECTORS = [
+  ['Culex pipiens', [['West Nile Virus', 'main'], ['St. Louis Encephalitis', 'main']]],
+  ['Culex quinquefasciatus', [['West Nile Virus', 'main'], ['St. Louis Encephalitis', 'main']]],
+  ['Culex tarsalis', [['West Nile Virus', 'main'], ['St. Louis Encephalitis', 'main'], ['Western Equine Encephalitis', 'main']]],
+  ['Culex restuans', [['West Nile Virus', 'secondary']]],
+  ['Culex nigripalpus', [['West Nile Virus', 'secondary'], ['St. Louis Encephalitis', 'main']]],
+  ['Culex stigmatosoma', [['West Nile Virus', 'secondary']]],
+  ['Culex salinarius', [['West Nile Virus', 'secondary'], ['Eastern Equine Encephalitis', 'secondary']]],
+  ['Culex erraticus', [['Eastern Equine Encephalitis', 'secondary']]],
+  ['Culiseta melanura', [['Eastern Equine Encephalitis', 'main']]],
+  ['Coquillettidia perturbans', [['Eastern Equine Encephalitis', 'secondary'], ['Jamestown Canyon Virus', 'secondary']]],
+  ['Aedes vexans', [['Eastern Equine Encephalitis', 'secondary'], ['West Nile Virus', 'secondary']]],
+  ['Aedes sollicitans', [['Eastern Equine Encephalitis', 'secondary']]],
+  ['Aedes canadensis', [['Eastern Equine Encephalitis', 'secondary'], ['Jamestown Canyon Virus', 'secondary']]],
+  ['Aedes triseriatus', [['La Crosse Encephalitis', 'main']]],
+  ['Aedes albopictus', [['Dengue', 'main'], ['Zika', 'main'], ['Chikungunya', 'main'], ['La Crosse Encephalitis', 'secondary']]],
+  ['Aedes japonicus', [['La Crosse Encephalitis', 'secondary']]],
+  ['Aedes aegypti', [['Dengue', 'main'], ['Zika', 'main'], ['Chikungunya', 'main']]],
+  ['Aedes provocans', [['Jamestown Canyon Virus', 'main']]],
+  ['Aedes communis', [['Jamestown Canyon Virus', 'secondary']]],
+  ['Aedes punctor', [['Jamestown Canyon Virus', 'secondary']]],
+  ['Aedes stimulans', [['Jamestown Canyon Virus', 'secondary']]],
+  ['Anopheles punctipennis', [['Jamestown Canyon Virus', 'secondary']]],
+  ['Anopheles quadrimaculatus', [['Malaria (historical U.S. vector)', 'main']]],
+  ['Anopheles freeborni', [['Malaria (historical U.S. vector)', 'main']]]
+];
+const SHORT_DISEASE = {
+  'West Nile Virus': 'West Nile', 'St. Louis Encephalitis': 'St. Louis enc.', 'Western Equine Encephalitis': 'Western equine enc.',
+  'Eastern Equine Encephalitis': 'Eastern equine enc.', 'La Crosse Encephalitis': 'La Crosse', 'Jamestown Canyon Virus': 'Jamestown Canyon'
+};
+function vectorRoles(name) {
+  const hit = VECTORS.find(([v]) => name === v || name.startsWith(v + ' '));
+  return hit ? hit[1] : [];
+}
+
+function escapeHtml(v) {
+  return String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+// Every mosquito NEON identified at the site, with its virus testing and
+// whether it is a known disease carrier.
+function renderSiteSpecies(site, live) {
+  const box = document.getElementById('siteSpeciesSection');
+  const a = live && live.abundance;
+  const list = a && (a.allSpecies || a.topSpecies);
+  if (!list || !list.length) { box.innerHTML = ''; return; }
+  const total = list.reduce((x, y) => x + y.count, 0);
+
+  // Testing per species: mosquitoes tested (largest across tests, since a pool
+  // goes through every screen) and which tests came back positive.
+  const testing = {};
+  const diseases = (live.pathogen && live.pathogen.diseases) || {};
+  for (const [disease, d] of Object.entries(diseases)) {
+    for (const sp of d.species) {
+      const t = testing[sp.name] = testing[sp.name] || { tested: 0, positives: [] };
+      t.tested = Math.max(t.tested, sp.tested);
+      if (sp.positive > 0) t.positives.push(`${disease.replace(' (genus-level screen)', '')} (${sp.positive})`);
+    }
+  }
+
+  const rows = list.map(sp => {
+    const t = testing[sp.name];
+    const unidentified = / sp\.$|^Culicidae/.test(sp.name);
+    const roles = vectorRoles(sp.name);
+    const vec = roles.length
+      ? roles.map(([d, r]) => `<span style="white-space:nowrap; ${r === 'main' ? 'font-weight:700; color:#a12626' : 'color:#7a4a00'}">${escapeHtml(SHORT_DISEASE[d] || d)}${r === 'main' ? '' : ' (secondary)'}</span>`).join(', ')
+      : '<span style="color:#888">—</span>';
+    const test = t
+      ? `${t.tested.toLocaleString()} tested` + (t.positives.length ? `<br><strong style="color:#a12626">Positive: ${escapeHtml(t.positives.join(', '))}</strong>` : '<br><span style="color:#666">no positive pools</span>')
+      : (unidentified ? '<span style="color:#888">not tested (not identified to species)</span>' : '<span style="color:#888">not tested by NEON</span>');
+    const share = total ? (sp.count / total * 100) : 0;
+    const years = sp.firstYear ? (sp.firstYear === sp.lastYear ? `${sp.firstYear}` : `${sp.firstYear}–${sp.lastYear}`) : '';
+    return `<tr><td><em>${escapeHtml(sp.name)}</em>${unidentified ? '<br><span style="font-size:12px;color:#666">identified to genus/family only</span>' : ''}</td>
+      <td>${sp.count.toLocaleString()}</td><td>${share >= 0.1 ? share.toFixed(1) : '<0.1'}%</td><td>${years}${sp.months ? `<br><span style="font-size:12px;color:#666">${sp.months} month(s)</span>` : ''}</td>
+      <td>${test}</td><td>${vec}</td></tr>`;
+  }).join('');
+
+  // Groups caught here that NEON never tested.
+  const untestedGenera = {};
+  for (const sp of list) {
+    if (testing[sp.name] || / sp\.$|^Culicidae/.test(sp.name)) continue;
+    const g = sp.name.split(' ')[0];
+    untestedGenera[g] = (untestedGenera[g] || 0) + sp.count;
+  }
+  const untested = Object.entries(untestedGenera).sort((x, y) => y[1] - x[1]);
+  const testedCount = list.filter(sp => testing[sp.name]).length;
+  const vectorsHere = list.filter(sp => vectorRoles(sp.name).length);
+  const untestedVectors = vectorsHere.filter(sp => !testing[sp.name]);
+
+  box.innerHTML = `<h3>All Mosquito Species Caught Here (${list.length})</h3>
+    <p style="font-size:14px; color:#444; margin:0.25rem 0 0.75rem">Every mosquito NEON identified at this site${a.firstMonth ? `, ${formatMonth(a.firstMonth)} – ${formatMonth(a.lastMonth)}` : ''}. ${live.pathogen ? `${testedCount} of these were tested for viruses.` : 'None were tested for viruses here.'} ${vectorsHere.length ? `${vectorsHere.length} are known disease carriers (red = main carrier).` : ''}</p>
+    <div class="table-container" style="max-height: 520px; overflow-y: auto;"><table>
+      <thead><tr><th>Species</th><th>Caught (est.)</th><th>Share</th><th>Years found</th><th>NEON virus testing</th><th>Known carrier of</th></tr></thead>
+      <tbody>${rows}</tbody></table></div>
+    <p style="font-size:14px; color:#444; margin-top:0.75rem; line-height:1.5">
+      ${untested.length ? `<strong>Not tested by NEON:</strong> ${untested.map(([g, n]) => `<em>${escapeHtml(g)}</em> (${n.toLocaleString()} caught)`).join(', ')}. NEON tests pools of selected species only, mainly <em>Culex</em>, <em>Aedes</em>, <em>Coquillettidia</em> and <em>Culiseta</em>, and does not test <em>Anopheles</em> or most <em>Psorophora</em>.` : ''}
+      ${untestedVectors.length ? `<br><strong>Known carriers caught here but not tested:</strong> ${untestedVectors.map(sp => `<em>${escapeHtml(sp.name)}</em>`).join(', ')}.` : ''}
+      <br><span style="color:#666">“Known carrier of” follows CDC surveillance guidelines and published vector studies; it is not a complete list. “Secondary” means a bridge, local or suspected carrier.</span>
+    </p>`;
+}
 
 // NEON mosquito sites that are not on the dashboard map.
 const UNMAPPED_SITE_NAMES = { BARR: 'Utqiaġvik (AK)', DEJU: 'Delta Junction (AK)', NOGP: 'Northern Great Plains (ND)', STER: 'North Sterling (CO)' };
