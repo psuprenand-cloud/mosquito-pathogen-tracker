@@ -1,14 +1,14 @@
 {
-  "generatedAt": "2026-12-16T21:23:03.759Z",
+  "generatedAt": "2026-12-17T15:38:16.182Z",
   "schedule": "Monthly (GitHub Action .github/workflows/refresh-data.yml)",
   "complete": true,
   "neon": {
     "sitesWithAbundance": 47,
     "sitesWithPathogenTests": 41,
-    "latestAbundanceMonth": "2026-11",
+    "latestAbundanceMonth": "2026-12",
     "latestPathogenMonth": "2022-11",
-    "siteMonthsDownloadedThisRun": 400,
-    "apiRequestsThisRun": 2559,
+    "siteMonthsDownloadedThisRun": 401,
+    "apiRequestsThisRun": 2555,
     "pathogenTestsLinkedToSpeciesThisRun": 4516,
     "pathogenTestsWithoutSpeciesThisRun": 0,
     "sitesWithWeather": 47,
@@ -432,11 +432,6 @@
       "wssDewTempNumPts",
       "dewTempQF"
     ],
-    "wss_daily_precip": [
-      "date",
-      "wssPrecipTotal",
-      "precipQF"
-    ],
     "wss_daily_temp": [
       "date",
       "wssTempTripleMean",
@@ -447,6 +442,11 @@
       "wssTempTripleNumPts",
       "tempTripleQF"
     ],
+    "wss_daily_precip": [
+      "date",
+      "wssPrecipTotal",
+      "precipQF"
+    ],
     "WEIPRE_60min": [
       "startDateTime",
       "endDateTime",
@@ -455,7 +455,7 @@
       "finalQF"
     ]
   },
-  "runSeconds": 326,
+  "runSeconds": 345,
   "warningCount": 0,
   "warnings": []
 }
