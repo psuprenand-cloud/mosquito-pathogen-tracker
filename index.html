@@ -392,6 +392,15 @@ th {
      <canvas id="chartMonthly"></canvas><label style="margin-top: 1rem; display: block;"> <input type="checkbox" id="tempToggle" checked> Show Temperature (toggle °C/°F) </label>
     </div>
     <div class="chart-container">
+     <h3>Mosquitoes and Weather: Correlation Statistics</h3>
+     <p id="wxSubtitle" style="font-size: 14px; color: #555; margin-bottom: 0.75rem;"></p>
+     <div style="display:flex; flex-wrap:wrap; gap:0.75rem; align-items:center; margin-bottom:0.75rem; font-size:14px;">
+      <label for="wxSeries"><strong>Mosquitoes:</strong></label>
+      <select id="wxSeries" style="font-size:15px; padding:0.35rem 0.5rem; border-radius:6px;"></select>
+     </div>
+     <div id="wxStats"></div>
+    </div>
+    <div class="chart-container">
      <h3>Annual Trends (Last 10 Years)</h3>
      <p id="annualNote" style="font-size: 14px; color: #555; margin-bottom: 0.75rem;"></p>
      <canvas id="chartAnnual"></canvas>
@@ -413,6 +422,17 @@ th {
      <div id="seasonCalendar" style="overflow-x: auto;"></div>
      <div id="calendarLegend" style="display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; font-size: 13px; margin-top: 0.75rem;"></div>
      <p id="calendarInsight" style="font-size: 15px; margin-top: 0.75rem; line-height: 1.5;"></p>
+    </div>
+    <div class="chart-container">
+     <h3>Mosquito Population Trends by Genus (10-Year Window)</h3>
+     <p id="trendsSubtitle" style="font-size: 14px; color: #555; margin-bottom: 0.75rem;"></p>
+     <div id="trendsControls" style="display:flex; flex-wrap:wrap; gap:1rem; align-items:center; margin-bottom:0.75rem; font-size:14px;">
+      <label for="trendsWindow" id="trendsWindowLabel" style="font-weight:700;"></label>
+      <input type="range" id="trendsWindow" style="flex:1; min-width:180px; max-width:420px;">
+      <label><input type="checkbox" id="trendsLog"> Log scale</label>
+     </div>
+     <canvas id="chartTrends"></canvas>
+     <div id="trendsTable" style="margin-top:0.75rem;"></div>
     </div>
     <div class="chart-container">
      <h3>NEON vs CDC: Human Cases vs Mosquito Infections</h3>
@@ -2089,6 +2109,9 @@ function renderCharts() {
   renderAnnualChart(siteData);
   // Season calendar (real NEON catch, month by month)
   renderSeasonCalendar();
+  // Population trends by genus (10-year window) and weather correlations
+  renderPopulationTrends();
+  renderWeatherStats();
   // CDC comparison
   renderCDCChart();
   // Climate projections
@@ -2208,6 +2231,372 @@ async function renderSeasonCalendar() {
   }
   text += ' <span style="color:#666">(Season = months with at least 10% of that year\'s peak catch.)</span>';
   insight.innerHTML = text;
+}
+
+// ---------------------------------------------------------------------------
+// Statistics helpers
+// ---------------------------------------------------------------------------
+function meanOf(a) { return a.reduce((x, y) => x + y, 0) / a.length; }
+
+// Regularized incomplete beta function (continued fraction; Numerical Recipes).
+function betacf(a, b, x) {
+  const MAXIT = 200, EPS = 3e-12, FPMIN = 1e-300;
+  let qab = a + b, qap = a + 1, qam = a - 1, c = 1, d = 1 - qab * x / qap;
+  if (Math.abs(d) < FPMIN) d = FPMIN;
+  d = 1 / d; let h = d;
+  for (let m = 1; m <= MAXIT; m++) {
+    const m2 = 2 * m;
+    let aa = m * (b - m) * x / ((qam + m2) * (a + m2));
+    d = 1 + aa * d; if (Math.abs(d) < FPMIN) d = FPMIN;
+    c = 1 + aa / c; if (Math.abs(c) < FPMIN) c = FPMIN;
+    d = 1 / d; h *= d * c;
+    aa = -(a + m) * (qab + m) * x / ((a + m2) * (qap + m2));
+    d = 1 + aa * d; if (Math.abs(d) < FPMIN) d = FPMIN;
+    c = 1 + aa / c; if (Math.abs(c) < FPMIN) c = FPMIN;
+    d = 1 / d; const del = d * c; h *= del;
+    if (Math.abs(del - 1) < EPS) break;
+  }
+  return h;
+}
+function lnGamma(z) {
+  const g = [76.18009172947146, -86.50532032941677, 24.01409824083091, -1.231739572450155, 0.1208650973866179e-2, -0.5395239384953e-5];
+  let x = z, y = z, tmp = x + 5.5; tmp -= (x + 0.5) * Math.log(tmp);
+  let ser = 1.000000000190015;
+  for (const c of g) ser += c / ++y;
+  return -tmp + Math.log(2.5066282746310005 * ser / x);
+}
+function betai(a, b, x) {
+  if (x <= 0) return 0; if (x >= 1) return 1;
+  const bt = Math.exp(lnGamma(a + b) - lnGamma(a) - lnGamma(b) + a * Math.log(x) + b * Math.log(1 - x));
+  return x < (a + 1) / (a + b + 2) ? bt * betacf(a, b, x) / a : 1 - bt * betacf(b, a, 1 - x) / b;
+}
+// Two-sided p-value for a t statistic with df degrees of freedom.
+function tPValue(t, df) { return df > 0 ? betai(df / 2, 0.5, df / (df + t * t)) : 1; }
+
+function pearson(x, y) {
+  const n = x.length;
+  if (n < 4) return null;
+  const mx = meanOf(x), my = meanOf(y);
+  let sxy = 0, sxx = 0, syy = 0;
+  for (let i = 0; i < n; i++) { const dx = x[i] - mx, dy = y[i] - my; sxy += dx * dy; sxx += dx * dx; syy += dy * dy; }
+  if (!sxx || !syy) return null;
+  const r = sxy / Math.sqrt(sxx * syy);
+  const t = r * Math.sqrt((n - 2) / Math.max(1e-12, 1 - r * r));
+  return { r, n, p: tPValue(t, n - 2) };
+}
+
+// Ordinary least squares on standardized variables: standardized coefficients,
+// their p-values, R² and adjusted R².
+function olsStandardized(cols, y) {
+  const n = y.length, k = cols.length;
+  if (n < k + 5) return null;
+  const z = a => { const m = meanOf(a), sd = Math.sqrt(a.reduce((s, v) => s + (v - m) ** 2, 0) / (a.length - 1)) || 1; return a.map(v => (v - m) / sd); };
+  const X = cols.map(z), Y = z(y);
+  // Normal equations (X'X) b = X'Y; no intercept needed after standardizing.
+  const A = Array.from({ length: k }, (_, i) => Array.from({ length: k }, (_, j) => X[i].reduce((s, v, r) => s + v * X[j][r], 0)));
+  const B = Array.from({ length: k }, (_, i) => X[i].reduce((s, v, r) => s + v * Y[r], 0));
+  // Invert A (Gauss-Jordan) for coefficients and standard errors.
+  const M = A.map((row, i) => [...row, ...Array.from({ length: k }, (_, j) => (i === j ? 1 : 0))]);
+  for (let c = 0; c < k; c++) {
+    let piv = c; for (let r = c + 1; r < k; r++) if (Math.abs(M[r][c]) > Math.abs(M[piv][c])) piv = r;
+    if (Math.abs(M[piv][c]) < 1e-10) return null;
+    [M[c], M[piv]] = [M[piv], M[c]];
+    const d = M[c][c]; for (let j = 0; j < 2 * k; j++) M[c][j] /= d;
+    for (let r = 0; r < k; r++) if (r !== c) { const f = M[r][c]; for (let j = 0; j < 2 * k; j++) M[r][j] -= f * M[c][j]; }
+  }
+  const inv = M.map(row => row.slice(k));
+  const beta = inv.map(row => row.reduce((s, v, j) => s + v * B[j], 0));
+  const fitted = Y.map((_, r) => beta.reduce((s, b, i) => s + b * X[i][r], 0));
+  const sse = Y.reduce((s, v, r) => s + (v - fitted[r]) ** 2, 0);
+  const sst = Y.reduce((s, v) => s + v * v, 0);
+  const r2 = 1 - sse / sst;
+  const df = n - k - 1;
+  const sigma2 = sse / df;
+  const p = beta.map((b, i) => tPValue(b / Math.sqrt(sigma2 * inv[i][i]), df));
+  return { beta, p, r2, adjR2: 1 - (1 - r2) * (n - 1) / df, n };
+}
+
+function strengthWord(r) {
+  const a = Math.abs(r);
+  return a >= 0.7 ? 'very strong' : a >= 0.5 ? 'strong' : a >= 0.3 ? 'moderate' : a >= 0.1 ? 'weak' : 'no';
+}
+function pText(p) { return p < 0.001 ? 'p < 0.001' : `p = ${p.toFixed(3)}`; }
+
+// ---------------------------------------------------------------------------
+// Mosquitoes and weather: correlation statistics
+// ---------------------------------------------------------------------------
+async function renderWeatherStats() {
+  const box = document.getElementById('wxStats');
+  const sub = document.getElementById('wxSubtitle');
+  const sel = document.getElementById('wxSeries');
+  const site = state.selectedSite, species = state.selectedSpecies;
+  const live = liveSite(site.id);
+  if (!live || !live.abundance || !live.weather) {
+    sub.textContent = '';
+    sel.parentElement.style.display = 'none';
+    box.innerHTML = '<p>This needs both NEON mosquito trapping and NEON weather data for the site, and one of them is missing.</p>';
+    return;
+  }
+  sel.parentElement.style.display = '';
+  box.innerHTML = '<p style="color:#666">Loading month-by-month NEON data…</p>';
+  const detail = await loadSiteDetail(site.id);
+  if (state.selectedSite !== site || state.selectedSpecies !== species) return;
+  if (!detail || !detail.calendar || !detail.weather) {
+    box.innerHTML = '<p>The month-by-month NEON file for this site is not available yet. It is created by the monthly data refresh.</p>';
+    return;
+  }
+  const cal = detail.calendar, wx = detail.weather;
+  const hasOwn = !!cal.species[species];
+  const options = [];
+  if (hasOwn) options.push(['species', species]);
+  options.push(['all', 'All mosquito species']);
+  // Keep the reader's choice while they stay on the same site and species.
+  const key = `${site.id}|${species}`;
+  const prev = state.wxKey === key ? sel.value : null;
+  state.wxKey = key;
+  sel.innerHTML = options.map(([v, t]) => `<option value="${v}">${escapeHtml(t)}</option>`).join('');
+  sel.value = options.some(o => o[0] === prev) ? prev : options[0][0];
+  sel.onchange = () => drawWeatherStats(cal, wx, species);
+  drawWeatherStats(cal, wx, species);
+}
+
+function drawWeatherStats(cal, wx, species) {
+  const box = document.getElementById('wxStats');
+  const sub = document.getElementById('wxSubtitle');
+  const useSpecies = document.getElementById('wxSeries').value === 'species';
+  const series = useSpecies ? cal.species[species] : cal.all;
+  const label = useSpecies ? `<em>${escapeHtml(species)}</em>` : 'mosquitoes';
+  const prevMonth = ym => { let [y, m] = ym.split('-').map(Number); m -= 1; if (!m) { m = 12; y -= 1; } return `${y}-${String(m).padStart(2, '0')}`; };
+
+  // One record per sampled month with weather. Outcome: log(1 + catch per trap-night).
+  const recs = [];
+  for (const ym of Object.keys(cal.trapNights).sort()) {
+    const w = wx[ym];
+    if (!w) continue;
+    const pw = wx[prevMonth(ym)] || {};
+    recs.push({ ym, m: +ym.slice(5), y: Math.log1p(series[ym] || 0), temp: w.tMean, rain: w.precip, rainPrev: pw.precip ?? null, rh: w.rh });
+  }
+  const VARS = [
+    ['temp', 'Temperature (same month)'],
+    ['rain', 'Rainfall (same month)'],
+    ['rainPrev', 'Rainfall (previous month)'],
+    ['rh', 'Humidity (same month)']
+  ];
+  // Year-to-year version: subtract each calendar month's average, so the
+  // shared seasonal cycle doesn't create the correlation by itself.
+  const anomalies = key => {
+    const ok = recs.filter(r => r[key] !== null && r[key] !== undefined);
+    const byM = {};
+    for (const r of ok) (byM[r.m] = byM[r.m] || []).push(r);
+    const out = [];
+    for (const list of Object.values(byM)) {
+      if (list.length < 3) continue;
+      const my = meanOf(list.map(r => r.y)), mx = meanOf(list.map(r => r[key]));
+      for (const r of list) out.push({ x: r[key] - mx, y: r.y - my });
+    }
+    return out;
+  };
+
+  const rows = VARS.map(([key, name]) => {
+    const ok = recs.filter(r => r[key] !== null && r[key] !== undefined);
+    const raw = pearson(ok.map(r => r[key]), ok.map(r => r.y));
+    const an = anomalies(key);
+    const anom = pearson(an.map(a => a.x), an.map(a => a.y));
+    return { key, name, raw, anom };
+  });
+
+  const bar = res => {
+    if (!res) return '<span style="color:#888">not enough data</span>';
+    const pct = Math.abs(res.r) * 50;
+    const color = res.p < 0.05 ? (res.r > 0 ? '#2f8f46' : '#c23a3a') : '#9aa59c';
+    return `<div style="display:flex; align-items:center; gap:8px;">
+      <div style="position:relative; width:140px; height:14px; background:#eef2ee; border-radius:7px; flex:none;" aria-hidden="true">
+        <div style="position:absolute; left:50%; top:-2px; bottom:-2px; width:1px; background:#666;"></div>
+        <div style="position:absolute; top:0; bottom:0; ${res.r >= 0 ? `left:50%;` : `right:50%;`} width:${pct}%; background:${color}; border-radius:7px;"></div>
+      </div>
+      <span><strong>r = ${res.r >= 0 ? '+' : ''}${res.r.toFixed(2)}</strong> <span style="color:#555">(${strengthWord(res.r)}, ${pText(res.p)}, n = ${res.n})</span></span></div>`;
+  };
+
+  // Multivariate regression on the months that have every variable.
+  const full = recs.filter(r => VARS.every(([k]) => r[k] !== null && r[k] !== undefined));
+  const model = olsStandardized(VARS.map(([k]) => full.map(r => r[k])), full.map(r => r.y));
+  // Same model on year-to-year anomalies.
+  let modelAnom = null;
+  {
+    const byM = {};
+    for (const r of full) (byM[r.m] = byM[r.m] || []).push(r);
+    const an = [];
+    for (const list of Object.values(byM)) {
+      if (list.length < 3) continue;
+      const means = Object.fromEntries(['y', ...VARS.map(v => v[0])].map(k => [k, meanOf(list.map(r => r[k]))]));
+      for (const r of list) an.push(Object.fromEntries(['y', ...VARS.map(v => v[0])].map(k => [k, r[k] - means[k]])));
+    }
+    if (an.length) modelAnom = olsStandardized(VARS.map(([k]) => an.map(r => r[k])), an.map(r => r.y));
+  }
+
+  const coefList = m => VARS.map(([k, name], i) => `${name.replace(' (same month)', '')}: <strong>${m.beta[i] >= 0 ? '+' : ''}${m.beta[i].toFixed(2)}</strong>${m.p[i] < 0.05 ? '' : ' <span style="color:#888">(n.s.)</span>'}`).join(' · ');
+
+  // Plain-language takeaway from the year-to-year results (falls back to seasonal).
+  const pick = rows.filter(r => r.anom && r.anom.p < 0.05).sort((a, b) => Math.abs(b.anom.r) - Math.abs(a.anom.r))[0];
+  const seasonal = rows.filter(r => r.raw).sort((a, b) => Math.abs(b.raw.r) - Math.abs(a.raw.r))[0];
+  let takeaway = '';
+  const plainName = n => n.toLowerCase().replace(' (same month)', '').replace(' (previous month)', ' in the previous month');
+  if (seasonal) takeaway += `Over the seasons, ${useSpecies ? `${label} numbers` : 'mosquito numbers'} follow <strong>${plainName(seasonal.name)}</strong> most closely (r = ${seasonal.raw.r >= 0 ? '+' : ''}${seasonal.raw.r.toFixed(2)}, ${strengthWord(seasonal.raw.r)}). `;
+  takeaway += pick
+    ? `Comparing the same month across years, months with ${pick.anom.r > 0 ? 'higher' : 'lower'} ${pick.name.toLowerCase().replace(/ \(.*\)/, '')} than usual${/previous/.test(pick.name) ? ' in the month before' : ''} had more ${label} (r = ${pick.anom.r >= 0 ? '+' : ''}${pick.anom.r.toFixed(2)}).`
+    : `Comparing the same month across years, none of the weather variables has a statistically significant link with ${label}.`;
+
+  sub.innerHTML = `Monthly NEON trap catch at this site compared with NEON weather for the same months (${recs.length} sampled months with weather data). Catch is log-transformed (log of 1 + mosquitoes per trap-night) because a few huge months would otherwise dominate.`;
+  box.innerHTML = `
+    <div style="background:#f4f8f4; border-left:5px solid #2e5339; padding:0.75rem 1rem; border-radius:6px; margin-bottom:0.75rem; font-size:15px; line-height:1.5;">${takeaway}</div>
+    <div class="table-container"><table>
+      <thead><tr><th>Weather variable</th><th>Seasonal correlation<br><span style="font-weight:400; font-size:12px;">all sampled months</span></th><th>Year-to-year correlation<br><span style="font-weight:400; font-size:12px;">vs. the usual for that month</span></th></tr></thead>
+      <tbody>${rows.map(r => `<tr><td><strong>${r.name}</strong></td><td>${bar(r.raw)}</td><td>${bar(r.anom)}</td></tr>`).join('')}</tbody>
+    </table></div>
+    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap:0.75rem; margin-top:0.75rem;">
+      <div style="background:#fff; border:1px solid #cfdccf; border-radius:6px; padding:0.75rem;">
+        <div style="font-weight:700;">Multivariate model: seasonal</div>
+        ${model ? `<div style="font-size:28px; font-weight:700; color:#2e5339;">R² = ${model.r2.toFixed(2)}</div>
+          <div style="font-size:13px; color:#555;">Weather explains ${Math.round(model.r2 * 100)}% of the month-to-month variation in ${label} (adjusted R² ${model.adjR2.toFixed(2)}, n = ${model.n}).</div>
+          <div style="font-size:13px; margin-top:0.4rem;">Standardized coefficients: ${coefList(model)}</div>` : '<div style="color:#888">Not enough months with every variable.</div>'}
+      </div>
+      <div style="background:#fff; border:1px solid #cfdccf; border-radius:6px; padding:0.75rem;">
+        <div style="font-weight:700;">Multivariate model: year-to-year</div>
+        ${modelAnom ? `<div style="font-size:28px; font-weight:700; color:#2e5339;">R² = ${modelAnom.r2.toFixed(2)}</div>
+          <div style="font-size:13px; color:#555;">Unusual weather explains ${Math.round(modelAnom.r2 * 100)}% of the unusual highs and lows in ${label} (adjusted R² ${modelAnom.adjR2.toFixed(2)}, n = ${modelAnom.n}).</div>
+          <div style="font-size:13px; margin-top:0.4rem;">Standardized coefficients: ${coefList(modelAnom)}</div>` : '<div style="color:#888">Not enough repeated months.</div>'}
+      </div>
+    </div>
+    <p style="font-size:13px; color:#555; margin-top:0.75rem; line-height:1.5;">
+      <strong>How to read this:</strong> r runs from −1 to +1; green bars are significant positive links, red significant negative links, grey not significant (p ≥ 0.05). The <em>seasonal</em> column is inflated by the shared yearly cycle (summer is both warm and buzzing), so the <em>year-to-year</em> column is the better test of whether weather drives numbers. Standardized coefficients show each variable's effect with the others held constant; “n.s.” = not significant. Correlation is not proof of cause.
+    </p>`;
+}
+
+// ---------------------------------------------------------------------------
+// Population trends by genus over a sliding 10-year window
+// ---------------------------------------------------------------------------
+const GENUS_COLORS = ['#1b7837', '#2166ac', '#b2182b', '#e08214', '#762a83', '#35978f', '#8c510a', '#de77ae'];
+
+function renderPopulationTrends() {
+  const canvas = document.getElementById('chartTrends');
+  const sub = document.getElementById('trendsSubtitle');
+  const table = document.getElementById('trendsTable');
+  const slider = document.getElementById('trendsWindow');
+  const label = document.getElementById('trendsWindowLabel');
+  const logBox = document.getElementById('trendsLog');
+  if (state.charts.trends) { state.charts.trends.destroy(); state.charts.trends = null; }
+
+  const live = liveSite(state.selectedSite.id);
+  const a = live && live.abundance;
+  const years = a ? Object.keys(a.annual).filter(y => a.annual[y].trapEvents > 0).map(Number).sort((x, y) => x - y) : [];
+  if (years.length < 3 || !a.speciesAnnual) {
+    canvas.style.display = 'none';
+    document.getElementById('trendsControls').style.display = 'none';
+    sub.textContent = '';
+    table.innerHTML = '<p>NEON trapping data for this site cover too few years to show trends.</p>';
+    return;
+  }
+  canvas.style.display = '';
+  document.getElementById('trendsControls').style.display = '';
+
+  // Catch per trap-night by genus and year (controls for how much NEON trapped).
+  const genusOf = name => (/^Culicidae/.test(name) ? 'Unidentified' : name.split(' ')[0]);
+  const byGenus = {};
+  for (const [sp, perYear] of Object.entries(a.speciesAnnual)) {
+    const g = genusOf(sp);
+    for (const [y, n] of Object.entries(perYear)) {
+      byGenus[g] = byGenus[g] || {};
+      byGenus[g][y] = (byGenus[g][y] || 0) + n;
+    }
+  }
+
+  const first = years[0], last = years[years.length - 1];
+  const span = 10;
+  const minEnd = Math.min(last, first + span - 1);
+  slider.min = minEnd; slider.max = last; slider.step = 1;
+  if (!state.trendsEnd || state.trendsSite !== state.selectedSite.id || state.trendsEnd > last || state.trendsEnd < minEnd) state.trendsEnd = last;
+  state.trendsSite = state.selectedSite.id;
+  slider.value = state.trendsEnd;
+  slider.disabled = minEnd === last;
+
+  const draw = () => {
+    const end = +slider.value;
+    state.trendsEnd = end;
+    const start = Math.max(first, end - span + 1);
+    const winYears = [];
+    for (let y = start; y <= end; y++) winYears.push(y);
+    label.textContent = `Window: ${start}–${end}` + (minEnd === last ? '' : ' (drag to slide back in time)');
+    const rate = (n, y) => (a.annual[y] && a.annual[y].trapEvents ? n / a.annual[y].trapEvents : null);
+
+    // Top genera in this window; the rest grouped.
+    const totals = Object.entries(byGenus).filter(([g]) => g !== 'Unidentified')
+      .map(([g, py]) => [g, winYears.reduce((s, y) => s + (py[y] || 0), 0)]).filter(x => x[1] > 0).sort((x, y) => y[1] - x[1]);
+    const top = totals.slice(0, 6).map(x => x[0]);
+    const others = totals.slice(6).map(x => x[0]);
+    const seriesFor = gs => winYears.map(y => rate(gs.reduce((s, g) => s + ((byGenus[g] || {})[y] || 0), 0), y));
+    const lines = [{ name: 'All mosquitoes', data: winYears.map(y => rate(a.annual[y] ? a.annual[y].mosquitoes : 0, y)), color: '#111', width: 4 }];
+    top.forEach((g, i) => lines.push({ name: g, data: seriesFor([g]), color: GENUS_COLORS[i], width: 2.5 }));
+    if (others.length) lines.push({ name: `Other genera (${others.length})`, data: seriesFor(others), color: '#999', width: 2, dash: [4, 4] });
+
+    const useLog = logBox.checked;
+    state.charts.trends && state.charts.trends.destroy();
+    state.charts.trends = new Chart(canvas.getContext('2d'), {
+      type: 'line',
+      data: {
+        labels: winYears,
+        datasets: lines.map(l => ({
+          label: l.name,
+          data: l.data.map(v => (v === null ? null : useLog ? Math.max(v, 0.01) : Math.round(v * 100) / 100)),
+          borderColor: l.color, backgroundColor: l.color, borderWidth: l.width, borderDash: l.dash || [],
+          pointRadius: 3, spanGaps: false, tension: 0.2
+        }))
+      },
+      options: {
+        responsive: true,
+        interaction: { mode: 'index', intersect: false },
+        plugins: {
+          legend: { labels: { font: { size: 13, style: 'italic' } } },
+          tooltip: { callbacks: { label: c => `${c.dataset.label}: ${c.parsed.y === null ? 'not sampled' : c.parsed.y.toFixed(2)} per trap-night` } }
+        },
+        scales: {
+          x: { ticks: { color: '#000', font: { size: 14, weight: 'bold' } } },
+          y: {
+            type: useLog ? 'logarithmic' : 'linear', beginAtZero: !useLog,
+            title: { display: true, text: 'Mosquitoes caught per trap-night', font: { size: 14, weight: 'bold' } },
+            ticks: { color: '#000', font: { size: 13 } }
+          }
+        }
+      }
+    });
+
+    // Trend per line: log-linear regression over the window -> % change per year.
+    const trendRow = l => {
+      const pts = l.data.map((v, i) => [winYears[i], v]).filter(([, v]) => v !== null);
+      const avgV = pts.length ? meanOf(pts.map(p => p[1])) : 0;
+      if (pts.length < 4 || pts.some(([, v]) => v <= 0) && pts.filter(([, v]) => v > 0).length < 4) return { avgV, text: '<span style="color:#888">too few years</span>' };
+      const usable = pts.filter(([, v]) => v > 0);
+      const xs = usable.map(p => p[0]), ys = usable.map(p => Math.log(p[1]));
+      const mx = meanOf(xs), my = meanOf(ys);
+      let sxy = 0, sxx = 0; xs.forEach((x, i) => { sxy += (x - mx) * (ys[i] - my); sxx += (x - mx) ** 2; });
+      const slope = sxy / sxx;
+      const res = ys.map((y, i) => y - (my + slope * (xs[i] - mx)));
+      const se = Math.sqrt(res.reduce((s, r) => s + r * r, 0) / (xs.length - 2) / sxx);
+      const p = tPValue(slope / se, xs.length - 2);
+      const pct = (Math.exp(slope) - 1) * 100;
+      const sig = p < 0.05;
+      const arrow = pct > 0 ? '↑' : '↓';
+      return { avgV, text: `<strong style="color:${sig ? (pct > 0 ? '#b2182b' : '#1b7837') : '#555'}">${arrow} ${pct >= 0 ? '+' : ''}${pct.toFixed(1)}% per year</strong> <span style="color:#555">(${sig ? 'clear trend' : 'no clear trend'}, ${pText(p)})</span>` };
+    };
+    table.innerHTML = `<div class="table-container"><table><thead><tr><th>Group</th><th>Average per trap-night, ${start}–${end}</th><th>Trend over the window</th></tr></thead><tbody>` +
+      lines.map(l => { const t = trendRow(l); return `<tr><td><span style="display:inline-block; width:12px; height:12px; border-radius:2px; background:${l.color}; margin-right:6px;"></span>${l.name === 'All mosquitoes' || /^Other/.test(l.name) ? escapeHtml(l.name) : `<em>${escapeHtml(l.name)}</em>`}</td><td>${t.avgV.toFixed(2)}</td><td>${t.text}</td></tr>`; }).join('') +
+      '</tbody></table></div>' +
+      `<p style="font-size:13px; color:#555; margin-top:0.5rem; line-height:1.5;">Trend = average yearly change from a regression on the logarithm of catch per trap-night over the window; “clear trend” means p &lt; 0.05. Specimens NEON could not identify to genus are counted in “All mosquitoes” only.${others.length ? ` Other genera: ${others.map(g => `<em>${escapeHtml(g)}</em>`).join(', ')}.` : ''}</p>`;
+  };
+
+  sub.innerHTML = `Yearly NEON catch at this site, per trap-night so that years with more or less trapping compare fairly. The window shows ${span} years ending with the most recent data (${last}${last === new Date().getFullYear() ? ', so far' : ''}). Tick “Log scale” to see the smaller genera.`;
+  slider.oninput = draw;
+  logBox.onchange = draw;
+  draw();
 }
 
 function renderSiteClimateText(siteData) {
